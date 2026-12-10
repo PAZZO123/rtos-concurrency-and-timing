@@ -81,7 +81,7 @@ svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
         <div class="num" id="loadBox"><b id="load"></b><span>CPU load</span></div>
       </div>
       <div class="scroll"><table style="margin-top:12px">
-        <thead><tr><th>Source</th><th>Interrupt latency<br>mean / max</th><th>Response<br>mean / max</th><th>Bottom half<br>preempted</th></tr></thead>
+        <thead><tr><th>Source</th><th>Interrupt latency<br>mean / max</th><th>Response latency<br>min / mean / p95 / max</th><th>Bottom half<br>preempted</th></tr></thead>
         <tbody id="stab"></tbody>
       </table></div>
       <div class="verdict" id="sv"></div>
@@ -137,6 +137,23 @@ svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
       <p><b>Defer the work.</b> The same 3 ms in S1's bottom half brought S3's interrupt latency back to the baseline. The CPU still has the same amount of work, so S3's response time grows either way, but now it is under priority control.</p>
       <p><b>Never plan above 100% load.</b> Past that point the lowest priority waits for ever.</p>
     </div>
+  </div>
+  <div class="panel" style="margin-top:20px">
+    <span class="tag">measured · Python, every source, as the lab manual asks</span>
+    <div class="scroll"><table style="margin-top:10px">
+      <thead><tr><th>Configuration</th><th>Source</th><th>Response min</th><th>mean</th><th>p95</th><th>max</th><th>Interrupt latency mean</th><th>Bottom half preempted</th></tr></thead>
+      <tbody>
+        <tr><td>Baseline (short top halves)</td><td>S1</td><td>1.24 ms</td><td>1.71 ms</td><td>2.41 ms</td><td>3.27 ms</td><td>0.17 ms</td><td>0.5%</td></tr>
+        <tr><td></td><td>S2</td><td>2.71 ms</td><td>4.15 ms</td><td>4.79 ms</td><td>5.83 ms</td><td>0.31 ms</td><td>1.5%</td></tr>
+        <tr><td></td><td>S3</td><td>7.42 ms</td><td>8.61 ms</td><td>9.41 ms</td><td>12.73 ms</td><td>0.66 ms</td><td>1.2%</td></tr>
+        <tr class="cur"><td>3 ms in S1's top half</td><td>S1</td><td>3.30 ms</td><td>3.73 ms</td><td>4.34 ms</td><td>5.67 ms</td><td>0.24 ms</td><td>0.0%</td></tr>
+        <tr class="cur"><td></td><td>S2</td><td>5.10 ms</td><td>6.18 ms</td><td>6.87 ms</td><td>7.62 ms</td><td style="color:var(--red);font-weight:800">1.39 ms</td><td>2.7%</td></tr>
+        <tr class="cur"><td></td><td>S3</td><td>9.70 ms</td><td>13.57 ms</td><td>14.96 ms</td><td>16.84 ms</td><td style="color:var(--red);font-weight:800">2.84 ms</td><td>85.1%</td></tr>
+        <tr><td>3 ms in S1's bottom half</td><td>S1</td><td>3.35 ms</td><td>3.87 ms</td><td>4.58 ms</td><td>6.90 ms</td><td>0.21 ms</td><td>0.3%</td></tr>
+        <tr><td></td><td>S2</td><td>5.41 ms</td><td>6.26 ms</td><td>7.01 ms</td><td>8.96 ms</td><td style="color:var(--ok);font-weight:800">0.32 ms</td><td>1.2%</td></tr>
+        <tr><td></td><td>S3</td><td>9.82 ms</td><td>13.84 ms</td><td>15.35 ms</td><td>16.71 ms</td><td style="color:var(--ok);font-weight:800">0.64 ms</td><td>87.6%</td></tr>
+      </tbody></table></div>
+    <p class="note">From output/configs.txt. Each run: 20 s, about 3,500 interrupts. Every occurrence (interrupt latency, top-half duration, response latency) is logged in output/occurrences_1–3.csv.</p>
   </div>
 </div></section>
 </main>
@@ -202,7 +219,8 @@ function stats(r, name) {
   const lat = x.map((q) => q.lat / U);
   const resp = x.map((q) => ((q.done ?? r.T) - q.at) / U);          // unfinished: waited at least until the end
   const mean = (a) => a.reduce((p, v) => p + v, 0) / a.length;
-  return { n: x.length, latMean: mean(lat), latMax: Math.max(...lat), respMean: mean(resp), respMax: Math.max(...resp),
+  const sorted = [...resp].sort((a, b) => a - b), p95 = sorted[Math.min(sorted.length - 1, Math.ceil(0.95 * sorted.length) - 1)];
+  return { n: x.length, latMean: mean(lat), latMax: Math.max(...lat), respMin: sorted[0], respMean: mean(resp), respP95: p95, respMax: Math.max(...resp),
     pre: 100 * x.filter((q) => q.pre > 0).length / x.length, unfinished: x.filter((q) => q.done == null).length };
 }
 
@@ -212,7 +230,7 @@ const COL = () => ({ S1: css("--mag"), S2: css("--b"), S3: css("--a") });
 function rerun() { R = simulate(cfg, P1, 2000, true); table(); draw(); }
 function table() {
   const c = COL(), rows = ["S1", "S2", "S3"].map((n) => [n, stats(R, n)]);
-  $("stab").innerHTML = rows.map(([n, s]) => `<tr><td style="color:${c[n]};font-weight:800">${n}</td><td>${f(s.latMean)} / ${f(s.latMax)} ms</td><td>${f(s.respMean, 1)} / ${s.unfinished ? "≥ " : ""}${f(s.respMax, 1)} ms</td><td>${f(s.pre, 0)}%</td></tr>`).join("");
+  $("stab").innerHTML = rows.map(([n, s]) => `<tr><td style="color:${c[n]};font-weight:800">${n}</td><td>${f(s.latMean)} / ${f(s.latMax)} ms</td><td>${f(s.respMin, 1)} / ${f(s.respMean, 1)} / ${f(s.respP95, 1)} / ${s.unfinished ? "≥ " : ""}${f(s.respMax, 1)} ms</td><td>${f(s.pre, 0)}%</td></tr>`).join("");
   const s3 = rows[2][1];
   $("lat3").textContent = f(s3.latMean) + " ms"; $("resp3").textContent = (s3.unfinished ? "≥ " : "") + (s3.respMax >= 100 ? Math.round(s3.respMax).toLocaleString() : f(s3.respMax, 1)) + " ms";
   $("load").textContent = Math.round(R.load * 100) + "%"; $("loadBox").className = "num " + (R.load > 1 ? "bad" : "");

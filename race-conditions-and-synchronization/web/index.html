@@ -144,7 +144,8 @@ svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
       <h3 style="margin-top:22px">Message queue (measured)</h3>
       <div class="scroll"><table style="margin-top:6px"><thead><tr><th>Consumer</th><th>Queue size</th><th>Mean latency</th><th>Producer blocked</th></tr></thead>
       <tbody><tr><td>fast</td><td>5</td><td>0.09 ms</td><td>0 of 20</td></tr><tr><td>slowed to 5 ms</td><td>5</td><td>22 ms</td><td>11 of 20</td></tr><tr><td>slowed to 5 ms</td><td>1</td><td>7.3 ms</td><td>18 of 20</td></tr><tr><td>slowed to 5 ms</td><td>20</td><td>26.6 ms</td><td>0 of 20</td></tr></tbody></table></div>
-      <p class="note">A bigger queue blocks the producer less but lets each message wait longer. Thread dispatch latency on Windows: mean 0.34 ms, worst 2.0 ms (5.9 × the mean): a general-purpose OS is not real-time.</p>
+      <p class="note">A bigger queue blocks the producer less but lets each message wait longer. Thread dispatch latency on Windows (200 runs): min 0.16 ms, mean 0.34 ms, p95 0.93 ms, worst 2.0 ms (5.9 × the mean): a general-purpose OS is not real-time, so we design for the worst case.</p>
+      <p class="note"><b>Why not a semaphore instead of the mutex?</b> A semaphore has no owner: any task may release it. A mutex is owned by the task that locked it, so the RTOS knows whom to boost under priority inheritance (Section 3.4).</p>
     </div>
   </div>
 </div></section>
