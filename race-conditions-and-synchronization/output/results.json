@@ -1,0 +1,164 @@
+{
+  "python": "3.13.3",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel",
+  "race_demo": [
+    {
+      "final": 1001,
+      "expected": 5000
+    },
+    {
+      "final": 1001,
+      "expected": 5000
+    },
+    {
+      "final": 1000,
+      "expected": 5000
+    }
+  ],
+  "race_fixed": [
+    {
+      "final": 5000,
+      "expected": 5000
+    },
+    {
+      "final": 5000,
+      "expected": 5000
+    },
+    {
+      "final": 5000,
+      "expected": 5000
+    }
+  ],
+  "race_demo_10": [
+    {
+      "final": 1001,
+      "expected": 10000
+    },
+    {
+      "final": 1004,
+      "expected": 10000
+    },
+    {
+      "final": 1003,
+      "expected": 10000
+    }
+  ],
+  "queue_baseline": {
+    "maxsize": 5,
+    "consumer_delay_ms": 0.0,
+    "min": 0.033,
+    "avg": 0.09,
+    "max": 0.164,
+    "blocked_puts": 0,
+    "blocked_ms": 0.6
+  },
+  "queue_slowed": {
+    "maxsize": 5,
+    "consumer_delay_ms": 5.0,
+    "min": 0.036,
+    "avg": 21.955,
+    "max": 29.973,
+    "blocked_puts": 11,
+    "blocked_ms": 29.0
+  },
+  "queue_sweep": [
+    {
+      "maxsize": 1,
+      "consumer_delay_ms": 5.0,
+      "min": 0.225,
+      "avg": 7.328,
+      "max": 8.637,
+      "blocked_puts": 18,
+      "blocked_ms": 48.0
+    },
+    {
+      "maxsize": 2,
+      "consumer_delay_ms": 5.0,
+      "min": 0.191,
+      "avg": 12.109,
+      "max": 14.47,
+      "blocked_puts": 16,
+      "blocked_ms": 47.7
+    },
+    {
+      "maxsize": 5,
+      "consumer_delay_ms": 5.0,
+      "min": 0.226,
+      "avg": 20.806,
+      "max": 29.921,
+      "blocked_puts": 10,
+      "blocked_ms": 25.6
+    },
+    {
+      "maxsize": 10,
+      "consumer_delay_ms": 5.0,
+      "min": 0.08,
+      "avg": 27.912,
+      "max": 55.445,
+      "blocked_puts": 1,
+      "blocked_ms": 2.5
+    },
+    {
+      "maxsize": 20,
+      "consumer_delay_ms": 5.0,
+      "min": 0.096,
+      "avg": 26.62,
+      "max": 53.753,
+      "blocked_puts": 0,
+      "blocked_ms": 0.4
+    }
+  ],
+  "semaphore": [
+    {
+      "count": 1,
+      "peak": 1,
+      "no_wait": 1,
+      "waited": 7,
+      "mean_wait": 348.2,
+      "total_ms": 845.0
+    },
+    {
+      "count": 3,
+      "peak": 3,
+      "no_wait": 3,
+      "waited": 5,
+      "mean_wait": 85.8,
+      "total_ms": 359.0
+    },
+    {
+      "count": 6,
+      "peak": 6,
+      "no_wait": 6,
+      "waited": 2,
+      "mean_wait": 17.1,
+      "total_ms": 208.0
+    }
+  ],
+  "timing": {
+    "min": 156.1,
+    "mean": 340.5,
+    "p95": 930.8,
+    "max": 1999.6
+  },
+  "livelock_lockstep": {
+    "T1": {
+      "retries": 465,
+      "done": 0
+    },
+    "T2": {
+      "retries": 465,
+      "done": 0
+    }
+  },
+  "livelock_random": {
+    "T1": {
+      "retries": 1,
+      "done": 1
+    },
+    "T2": {
+      "retries": 0,
+      "done": 1
+    }
+  }
+}

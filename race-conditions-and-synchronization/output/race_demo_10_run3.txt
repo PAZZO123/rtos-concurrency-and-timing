@@ -1,0 +1,6 @@
+$ python race_demo.py --threads 10
+race_demo  threads=10 iterations=1000
+  final shared_counter = 1003
+  expected             = 10000
+  lost updates         = 8997 (90.0%)
+  elapsed              = 0.60 s

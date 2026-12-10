@@ -1,0 +1,18 @@
+=== baseline: S1 period swept, 8 s per run ===
+ S1 period  S1 load  total load |     S3 response (ms)     | S3 interrupt latency (ms)  | excluded
+                                |    mean     p95     max |    mean     p95      max |
+      20 ms       6%         28% |    8.59    9.43   10.31 |   0.628   1.166    1.588 | 24
+      10 ms      12%         34% |    8.63    9.37   12.07 |   0.640   1.088    1.638 | 10
+       6 ms      20%         42% |    9.52   10.98   13.93 |   0.421   0.981    1.504 | 21
+       5 ms      24%         46% |   10.92   12.55   13.92 |   0.706   1.211    2.015 | 17
+       4 ms      30%         52% |   12.12   14.30   15.45 |   0.739   1.338    1.682 | 16
+
+=== long top half: S1 period swept, 8 s per run ===
+ S1 period  S1 load  total load |     S3 response (ms)     | S3 interrupt latency (ms)  | excluded
+                                |    mean     p95     max |    mean     p95      max |
+      20 ms      16%         38% |   10.65   11.48   12.49 |   2.994   3.974    4.738 | 24
+      10 ms      32%         54% |   13.38   14.53   15.47 |   3.056   4.018    4.376 | 29
+       6 ms      53%         75% |   16.80   20.16   71.05 |   1.533   3.728    4.595 | 46
+       5 ms      64%         86% |   33.88   39.32   68.95 |   3.229   4.150    7.554 | 49
+       4 ms      80%        102% | 4920.81 8089.52 8446.32 |  10.018  30.890   56.328 | 199
+

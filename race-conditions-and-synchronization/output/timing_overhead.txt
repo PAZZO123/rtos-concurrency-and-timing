@@ -1,0 +1,7 @@
+$ python timing_overhead.py
+timing_overhead  iterations=200
+  min  =    156.1 us
+  mean =    340.5 us
+  p95  =    930.8 us
+  max  =   1999.6 us   <- worst-case observed dispatch latency
+  max/mean ratio = 5.9x

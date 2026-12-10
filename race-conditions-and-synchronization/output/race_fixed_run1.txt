@@ -1,0 +1,6 @@
+$ python race_fixed.py --threads 5
+race_fixed  threads=5 iterations=1000
+  final shared_counter = 5000
+  expected             = 5000
+  correct              = True
+  elapsed              = 3.08 s

@@ -1,0 +1,12 @@
+Lock order in the corrected version:
+  producer  buffer_lock -> stats_lock
+  consumer  buffer_lock -> stats_lock
+
+3 producers, 3 consumers, capacity 5, 3000 items, watchdog alarm after 1.0 s of no progress
+
+run  1 (same seed as step 3 run 1): finished in 0.91 s, produced 3000, consumed 3000, watchdog silent
+run  2 (same seed as step 3 run 2): finished in 0.89 s, produced 3000, consumed 3000, watchdog silent
+run  3 (same seed as step 3 run 3): finished in 0.83 s, produced 3000, consumed 3000, watchdog silent
+runs 4-23: 20 more runs with new seeds
+
+23 of 23 runs moved all 3000 items; watchdog fired 0 times; run time 0.83-0.92 s

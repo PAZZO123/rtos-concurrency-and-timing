@@ -1,0 +1,4 @@
+$ python queue_sim.py --maxsize 5 --consumer-delay 0.0
+queue_sim  maxsize=5 items=20 producer_period=2.0 ms consumer_delay=0.0 ms
+  latency min/avg/max = 0.033 / 0.090 / 0.164 ms
+  producer blocked    = 0 of 20 puts, 0.6 ms total

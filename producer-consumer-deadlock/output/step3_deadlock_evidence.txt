@@ -1,0 +1,66 @@
+Flawed version: 3 producers, 3 consumers, capacity 5, 3000 items; watchdog checks every 0.1 s, alarm after 1.0 s of no progress
+
+=== Run 1 ===
+[watchdog   1.11 s] NO PROGRESS for 1.0 s: produced count stuck at 85 of 3000 -> DEADLOCK
+  lock-wait snapshot:
+    buffer_lock  held by Producer-3
+    stats_lock   held by Consumer-3
+    Consumer-1   is waiting for stats_lock
+    Consumer-2   is waiting for stats_lock
+    Consumer-3   is waiting for buffer_lock
+    Producer-1   is waiting for buffer_lock
+    Producer-2   is waiting for buffer_lock
+    Producer-3   is waiting for stats_lock
+  wait-for cycle: Consumer-3 -> [buffer_lock] -> Producer-3 -> [stats_lock] -> Consumer-3
+  where each task is blocked:
+    Producer-1   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Producer-2   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Producer-3   line  34 of flawed.py: with st.stats_lock:                       # 2nd lock: statistics (still holding buffer_lock)
+    Consumer-1   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+    Consumer-2   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+    Consumer-3   line  46 of flawed.py: st.not_empty.wait(0.05)
+run ended by the watchdog after 1.18 s, 85 items produced
+
+=== Run 2 ===
+[watchdog   1.11 s] NO PROGRESS for 1.0 s: produced count stuck at 42 of 3000 -> DEADLOCK
+  lock-wait snapshot:
+    buffer_lock  held by Producer-1
+    stats_lock   held by Consumer-2
+    Consumer-1   is waiting for stats_lock
+    Consumer-2   is waiting for buffer_lock
+    Consumer-3   is waiting for stats_lock
+    Producer-1   is waiting for stats_lock
+    Producer-2   is waiting for buffer_lock
+    Producer-3   is waiting for buffer_lock
+  wait-for cycle: Consumer-2 -> [buffer_lock] -> Producer-1 -> [stats_lock] -> Consumer-2
+  where each task is blocked:
+    Producer-1   line  34 of flawed.py: with st.stats_lock:                       # 2nd lock: statistics (still holding buffer_lock)
+    Producer-2   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Producer-3   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Consumer-1   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+    Consumer-2   line  46 of flawed.py: st.not_empty.wait(0.05)
+    Consumer-3   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+run ended by the watchdog after 1.12 s, 42 items produced
+
+=== Run 3 ===
+[watchdog   1.11 s] NO PROGRESS for 1.0 s: produced count stuck at 55 of 3000 -> DEADLOCK
+  lock-wait snapshot:
+    buffer_lock  held by Producer-3
+    stats_lock   held by Consumer-1
+    Consumer-1   is waiting for buffer_lock
+    Consumer-2   is waiting for stats_lock
+    Consumer-3   is waiting for stats_lock
+    Producer-1   is waiting for buffer_lock
+    Producer-2   is waiting for buffer_lock
+    Producer-3   is waiting for stats_lock
+  wait-for cycle: Consumer-1 -> [buffer_lock] -> Producer-3 -> [stats_lock] -> Consumer-1
+  where each task is blocked:
+    Producer-1   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Producer-2   line  29 of flawed.py: with st.buffer_lock:                          # 1st lock: buffer
+    Producer-3   line  34 of flawed.py: with st.stats_lock:                       # 2nd lock: statistics (still holding buffer_lock)
+    Consumer-1   line  46 of flawed.py: st.not_empty.wait(0.05)
+    Consumer-2   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+    Consumer-3   line  43 of flawed.py: with st.stats_lock:                           # 1st lock: statistics   <-- opposite order
+run ended by the watchdog after 1.12 s, 55 items produced
+
+Watchdog caught a deadlock in 3 of 3 runs, each within 1.2 s.

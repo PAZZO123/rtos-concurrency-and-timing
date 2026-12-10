@@ -1,0 +1,16 @@
+Bounded buffer, capacity 3; counters: {'produced': 0, 'consumed': 0, 'producer_wait': 0.0, 'consumer_wait': 0.0, 'space_waits': [], 'item_waits': [], 'producer_blocks': [], 'consumer_blocks': []}
+
+put item 1: buffer [1]   locks held: MainThread has buffer_lock, MainThread has stats_lock
+put item 2: buffer [1, 2]   locks held: MainThread has buffer_lock, MainThread has stats_lock
+put item 3: buffer [1, 2, 3]   locks held: MainThread has buffer_lock, MainThread has stats_lock
+put item 4: buffer FULL [1, 2, 3] -> a producer would have to wait for space
+
+take item 1: buffer [2, 3]
+take item 2: buffer [3]
+take item 3: buffer []
+take: buffer EMPTY [] -> a consumer would have to wait for an item
+
+Counters: {'produced': 3, 'consumed': 3, 'producer_wait': 0.0, 'consumer_wait': 0.0, 'space_waits': [], 'item_waits': [], 'producer_blocks': [], 'consumer_blocks': []}
+Lock owners now: {'buffer_lock': None, 'stats_lock': None}  (None = free); threads waiting: none
+
+Defaults for the next steps (config.py): 3 producers, 3 consumers, capacity 5, 3000 items, watchdog stall 1.0 s

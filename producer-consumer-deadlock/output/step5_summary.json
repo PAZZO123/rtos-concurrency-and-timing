@@ -1,0 +1,12 @@
+{
+ "throughput_mean": 3345.909142378059,
+ "throughput_min": 3204.125204375554,
+ "throughput_max": 3445.2673912099854,
+ "space_wait_mean_ms": 0.034453732975331754,
+ "item_wait_mean_ms": 0.01582166662168068,
+ "space_waited_pct": 9.666666666666666,
+ "item_waited_pct": 4.466666666666667,
+ "python": "3.13.3",
+ "platform": "Windows-11",
+ "cpu": "Intel64 Family 6 Model 154 Stepping 4, GenuineIntel"
+}

@@ -1,0 +1,10 @@
+capacity  throughput /s  blocking (prod+cons) ms  share of max reduction  waited (full / empty)
+       1          3,114                    0.268                      0%        29.8% / 29.3%
+       2          3,300                    0.144                     56%        14.4% / 16.3%
+       5          3,455                    0.079                     85%         6.8% / 6.5%
+      10          3,418                    0.060                     94%         4.2% / 3.5%
+      25          3,457                    0.051                     98%         2.1% / 2.9%
+      50          3,409                    0.046                    100%         0.2% / 2.9%
+
+Point of diminishing returns: capacity 5 (first capacity with >= 80% of the total blocking reduction).
+Throughput, capacity 1 -> 50: 3,114 -> 3,409 items/s (+9.5%); blocking 0.268 -> 0.046 ms (5.8x less).

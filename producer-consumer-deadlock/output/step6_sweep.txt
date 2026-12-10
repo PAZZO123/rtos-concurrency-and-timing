@@ -1,0 +1,17 @@
+Corrected version, 3 producers + 3 consumers, 3000 items per run, 5 runs per capacity
+
+capacity   throughput     (min-max)  prod block  cons block  space wait  item wait  full %  empty %
+       1    3,114 /s  3,027-3,225     0.131 ms    0.137 ms    0.113 ms   0.118 ms   29.8    29.3
+       2    3,300 /s  3,148-3,544     0.067 ms    0.077 ms    0.051 ms   0.061 ms   14.4    16.3
+       5    3,455 /s  3,373-3,629     0.037 ms    0.042 ms    0.024 ms   0.027 ms    6.8     6.5
+      10    3,418 /s  3,215-3,613     0.028 ms    0.032 ms    0.015 ms   0.018 ms    4.2     3.5
+      25    3,457 /s  3,263-3,603     0.019 ms    0.032 ms    0.007 ms   0.019 ms    2.1     2.9
+      50    3,409 /s  3,290-3,523     0.017 ms    0.029 ms    0.002 ms   0.015 ms    0.2     2.9
+
+block = time from asking for buffer_lock until the item is in/out (mean per item)
+space wait / item wait = time blocked because the buffer was full / empty; full % / empty % = items that had to wait (> 0.1 ms)
+capacity  2: throughput  +6.0% vs capacity 1
+capacity  5: throughput +10.9% vs capacity 1
+capacity 10: throughput  +9.7% vs capacity 1
+capacity 25: throughput +11.0% vs capacity 1
+capacity 50: throughput  +9.5% vs capacity 1

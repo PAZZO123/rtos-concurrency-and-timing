@@ -1,0 +1,13 @@
+$ python semaphore_pool.py --count 3
+semaphore_pool  count=3 tasks=8 seed=1
+  task 0: hold   63.4 ms  waited     0.0 ms
+  task 1: hold  134.7 ms  waited     0.0 ms
+  task 2: hold  126.4 ms  waited     0.0 ms
+  task 3: hold   75.5 ms  waited    63.3 ms
+  task 4: hold   99.5 ms  waited   126.3 ms
+  task 5: hold   94.9 ms  waited   134.0 ms
+  task 6: hold  115.2 ms  waited   138.2 ms
+  task 7: hold  128.9 ms  waited   224.5 ms
+  max holders at once = 3 (limit 3)
+  tasks with no wait  = 3, tasks that waited = 5
+  mean wait = 85.8 ms, total run = 359 ms

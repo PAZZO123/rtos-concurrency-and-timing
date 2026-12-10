@@ -1,0 +1,5 @@
+$ python livelock_demo.py --mode lockstep
+livelock_demo  mode=lockstep duration=2.0s
+  T1: retries =   465   completed critical sections = 0
+  T2: retries =   465   completed critical sections = 0
+  verdict: LIVELOCK: both busy, no forward progress

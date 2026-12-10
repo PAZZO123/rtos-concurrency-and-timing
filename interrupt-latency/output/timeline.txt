@@ -1,0 +1,2 @@
+baseline (short top halves): S2 occurrence 47 asserted at 940.34 ms, interrupt latency 0.21 ms, response 4.06 ms, preempted 1x
+S1 long top half (3 ms): S3 occurrence 5 asserted at 200.42 ms, interrupt latency 3.57 ms, response 13.74 ms, preempted 1x

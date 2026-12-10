@@ -1,0 +1,5 @@
+$ python livelock_demo.py --mode random
+livelock_demo  mode=random duration=2.0s
+  T1: retries =     1   completed critical sections = 1
+  T2: retries =     0   completed critical sections = 1
+  verdict: progress made

@@ -1,0 +1,13 @@
+Lock order in the flawed version:
+  producer  buffer_lock -> stats_lock
+  consumer  stats_lock -> buffer_lock
+
+3 producers, 3 consumers, capacity 5, 3000 items; time limit 5 s per run
+
+run 1: STUCK after 5.0 s  produced 90 of 3000, consumed 90, 6 of 6 threads alive; no new items 0.5 s later
+run 2: STUCK after 5.0 s  produced 57 of 3000, consumed 57, 6 of 6 threads alive; no new items 0.5 s later
+run 3: STUCK after 5.0 s  produced 24 of 3000, consumed 24, 6 of 6 threads alive; no new items 0.5 s later
+run 4: STUCK after 5.0 s  produced 52 of 3000, consumed 52, 6 of 6 threads alive; no new items 0.5 s later
+run 5: STUCK after 5.0 s  produced 35 of 3000, consumed 35, 6 of 6 threads alive; no new items 0.5 s later
+
+5 of 5 runs never finished: the flawed lock order can freeze the system.
