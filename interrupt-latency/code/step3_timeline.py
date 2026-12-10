@@ -26,9 +26,16 @@ fig, axes = plt.subplots(2, 1, figsize=(13, 7.5))
 for ax, (label, src) in zip(axes, [("baseline (short top halves)", cfg.BASELINE), ("S1 long top half (3 ms)", cfg.LONG_TOP)]):
     sim = Simulator(src, 6.0, cfg.SLICE, keep_segments=True)
     log = sim.run()
-    ok = [r for r in sorted(log, key=lambda r: r["t_assert"])
-          if r["preemptions"] >= 1 and not r["os_disturbed"] and r["t_assert"] > 0.2]
-    pick = next((r for r in ok if r["source"] == "S3"), None) or next(r for r in ok if r["source"] == "S2")
+    log_sorted = sorted(log, key=lambda r: r["t_assert"])
+    # prefer a clean, preempted S3 occurrence; fall back step by step so a noisy run never crashes
+    pick = None
+    for cond in (lambda r: r["source"] == "S3" and r["preemptions"] >= 1 and not r["os_disturbed"],
+                 lambda r: r["source"] == "S2" and r["preemptions"] >= 1 and not r["os_disturbed"],
+                 lambda r: r["source"] != "S1" and r["preemptions"] >= 1,
+                 lambda r: r["source"] == "S3"):
+        pick = next((r for r in log_sorted if r["t_assert"] > 0.2 and cond(r)), None)
+        if pick:
+            break
     lo, hi = pick["t_assert"] - 0.001, pick["finish"] + 0.002
     who = pick["source"]
     out(f"{label}: {who} occurrence {pick['seq']} asserted at {1000 * pick['t_assert']:.2f} ms, interrupt latency "
