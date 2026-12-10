@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race Conditions Lab</title>
+<meta name="claude:search" content="Interactive race condition lab for a real-time systems class: step two tasks through read, add and write on a shared counter and watch an update get lost, then turn on a mutex; run five tasks at once; watch a livelock with fixed back-off and cure it with random back-off; and size a counting semaphore pool. Shows the numbers measured by the Python threading code beside the live model.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@400;600&family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Same visual system as the MC project pages: Overpass, sea-blue header band, white panels,
+   magenta for the selected control and key figures, green = ok, brown/red = problem.
+   Task colours: A / producers = sea blue, B / consumers = brown, third = violet. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--band:light-dark(#bfe3ee,#123344);--ink:light-dark(#13242e,#e6eef0);--mut:light-dark(#4d5f68,#9fb3ba);--line:light-dark(#d6d3c4,#2b4552);--panel:light-dark(#ffffff,#132a35);--soft:light-dark(#e8f4f8,#1b3d4d);--mag:light-dark(#d6127e,#ff4fa8);--ok:light-dark(#2e8b57,#5fcf8f);--red:light-dark(#b8321f,#ff6b5b);--a:light-dark(#1d6f8f,#5cbfe0);--b:light-dark(#a8551b,#e08a4c);--c:light-dark(#6b4fbb,#a891f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:clamp(22px,2.6vw,28px)}h3{font-size:19px}
+p{margin:.4em 0 0;max-width:70ch}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(4vw,16px)}.band.alt{background:color-mix(in srgb,var(--band) 35%,var(--bg))}
+.wrap{max-width:1240px;margin:0 auto}.top{background:var(--band)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;margin-top:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn,.seg button{font:600 16px Overpass,sans-serif;min-height:44px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.btn.a{border-color:var(--a);color:var(--a)}.btn.b{border-color:var(--b);color:var(--b)}
+.btn.main{background:var(--mag);border-color:var(--mag);color:#fff}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button[aria-pressed=true]{background:var(--mag);border-color:var(--mag);color:#fff}
+.btn:hover,.seg button:hover{border-color:var(--mag)}button:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+label{font-weight:600}.rng{display:flex;align-items:center;gap:12px}.rng output{font-weight:800;white-space:nowrap;min-width:5.5em;text-align:right}
+input[type=range]{flex:1;accent-color:var(--mag);height:40px}
+.mono{font-family:"Overpass Mono",ui-monospace,monospace}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:12px}
+.num{border-top:2px solid var(--ink);padding-top:6px}.num b{display:block;font-size:clamp(20px,2.4vw,28px);font-weight:800;line-height:1.1;white-space:nowrap}
+.num span{color:var(--mut);font-size:14px}.num.bad b{color:var(--red)}.num.good b{color:var(--ok)}.num.key b{color:var(--mag)}
+.verdict{margin-top:12px;padding:12px 14px;border-radius:8px;background:var(--band);font-weight:600}
+.verdict.bad{background:color-mix(in srgb,var(--red) 20%,var(--bg))}.verdict.good{background:color-mix(in srgb,var(--ok) 20%,var(--bg))}
+.tag{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 9px;border-radius:99px;background:var(--soft);color:var(--mut)}
+.tag.live{background:color-mix(in srgb,var(--mag) 16%,var(--panel));color:var(--mag)}
+.note{color:var(--mut);font-size:14px;margin-top:8px}
+.log{font:14px/1.6 "Overpass Mono",ui-monospace,monospace;background:var(--soft);border-radius:8px;padding:10px 12px;min-height:12.5em;margin-top:12px;overflow:hidden}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.log .lost{color:var(--red);font-weight:600}.log .ok{color:var(--ok)}
+pre.log{white-space:pre;overflow-x:auto;min-height:0}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-weight:800}.scroll{overflow-x:auto}
+tr.cur td{background:color-mix(in srgb,var(--mag) 12%,transparent)}td.best{font-weight:800;color:var(--mag)}
+svg{display:block;width:100%;height:auto;font-family:Overpass,sans-serif;font-size:16px;fill:var(--ink)}
+svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Race conditions and synchronization</h1>
+  <p>Real-Time Systems mini project 3.1, Group 2. Tasks that share data without protection lose updates. Step through it yourself, then see how a mutex, back-off and a semaphore fix the problems. <span class="tag live">live model</span> parts run in your browser; <span class="tag">measured</span> numbers come from our Python threading code.</p>
+</div></header>
+
+<main>
+<section class="band"><div class="wrap">
+  <h2>1 · Watch one update get lost</h2>
+  <p>Two tasks each add 1 to the same counter, five times. Adding 1 is really three steps: <b>read</b> the counter into the task's register, <b>add</b> 1, <b>write</b> it back. If the other task runs in between, one write overwrites the other.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <svg id="rsvg" viewBox="0 0 640 300" role="img" aria-label="Two tasks, their registers and the shared counter"></svg>
+      <div class="btns">
+        <button class="btn a" id="stepA">Step task A</button><button class="btn b" id="stepB">Step task B</button>
+        <button class="btn main" id="autoR">▶ Auto (random switches)</button><button class="btn" id="resetR">Reset</button>
+      </div>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Protection:</span><div class="seg" id="mutexSeg"><button aria-pressed="true" data-m="0">No lock</button><button aria-pressed="false" data-m="1">Mutex</button></div></div>
+    </div>
+    <div class="panel">
+      <div class="nums">
+        <div class="num"><b id="rCount">0</b><span>counter</span></div>
+        <div class="num"><b id="rExp">0</b><span>increments done</span></div>
+        <div class="num" id="rLostBox"><b id="rLost">0</b><span>updates lost</span></div>
+      </div>
+      <div class="log" id="rlog" aria-live="polite"></div>
+      <div class="verdict" id="rVerdict">Press “Step task A”, then “Step task B”, then A again… or press Auto.</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>2 · Five tasks × 1,000 increments</h2>
+  <p>The same thing at scale. The scheduler switches tasks after a random number of steps, as an RTOS preempts tasks. Surprise: even rare switches lose most updates, because one late write wipes out everything the other tasks added in the meantime.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Task switches:</span><div class="seg" id="qSeg"><button aria-pressed="true" data-m="3">Very often</button><button aria-pressed="false" data-m="300">Sometimes</button><button aria-pressed="false" data-m="3000">Rarely</button></div></div>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Protection:</span><div class="seg" id="bigSeg"><button aria-pressed="true" data-m="0">No lock</button><button aria-pressed="false" data-m="1">Mutex</button></div><button class="btn main" id="runBig">Run 5 × 1,000</button></div>
+      <svg id="bsvg" viewBox="0 0 640 120" role="img" aria-label="Final counter compared with the expected 5,000"></svg>
+      <div class="verdict" id="bVerdict"></div>
+    </div>
+    <div class="panel">
+      <span class="tag">measured · Python threads</span>
+      <div class="scroll"><table style="margin-top:10px">
+        <thead><tr><th>Run</th><th>No lock</th><th>Mutex</th></tr></thead>
+        <tbody id="pyRace"></tbody>
+      </table></div>
+      <p class="note">5 tasks × 1,000 increments, expected 5,000. In Python almost every task overwrote the others: about 80% of updates were lost. With <span class="mono">threading.Lock</span> the result was exactly 5,000 every time. 10 tasks: about 1,003 of 10,000.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>3 · Livelock: too polite to make progress</h2>
+  <p>Each task holds one lock and needs the other. When it sees the other lock busy, it politely lets go and waits before trying again. If both wait the <b>same</b> time, they collide again and again: busy, but nothing gets done. A <b>random</b> wait breaks the tie.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Back-off:</span><div class="seg" id="llSeg"><button aria-pressed="true" data-m="lock">Fixed (lockstep)</button><button aria-pressed="false" data-m="rand">Random</button></div><button class="btn main" id="llRun">▶ Run</button></div>
+      <svg id="lsvg" viewBox="0 0 640 170" role="img" aria-label="Timeline of the two tasks' attempts"></svg>
+      <div class="nums"><div class="num"><b id="llR1">0</b><span>T1 retries</span></div><div class="num"><b id="llR2">0</b><span>T2 retries</span></div><div class="num" id="llDoneBox"><b id="llDone">0 of 2</b><span>tasks finished</span></div></div>
+    </div>
+    <div class="panel">
+      <span class="tag">measured · Python threads</span>
+      <div class="scroll"><table style="margin-top:10px"><thead><tr><th>Back-off</th><th>T1 retries</th><th>T2 retries</th><th>Finished</th></tr></thead>
+      <tbody><tr><td>Fixed, lockstep</td><td>465</td><td>465</td><td style="color:var(--red);font-weight:700">0 of 2</td></tr><tr><td>Random</td><td>1</td><td>0</td><td style="color:var(--ok);font-weight:700">2 of 2</td></tr></tbody></table></div>
+      <p class="note">2 s per run. Legend: coloured = holding its first lock and trying the second; grey = backing off; green = inside the critical section with both locks.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>4 · Counting semaphore: share N resource blocks</h2>
+  <p>Eight tasks all need one block from a pool at the same moment. A counting semaphore lets at most N of them in; the rest wait. More blocks, less waiting, but more memory.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <div style="margin-top:10px"><label for="ns">Blocks in the pool, N</label><div class="rng"><input type="range" id="ns" min="1" max="8" value="1"><output id="nso"></output></div></div>
+      <svg id="ssvg" viewBox="0 0 640 300" role="img" aria-label="Waiting and holding time of eight tasks"></svg>
+      <p class="note">Grey = waiting for a block · teal = using a block.</p>
+      <div class="nums"><div class="num"><b id="sMean"></b><span>mean wait</span></div><div class="num"><b id="sTot"></b><span>all done after</span></div><div class="num"><b id="sPeak"></b><span>blocks in use, peak</span></div></div>
+    </div>
+    <div class="panel">
+      <span class="tag">measured · Python threads</span>
+      <div class="scroll"><table style="margin-top:10px"><thead><tr><th>N</th><th>Tasks that waited</th><th>Mean wait</th><th>All done</th><th>Peak in use</th></tr></thead>
+      <tbody><tr><td>1</td><td>7 of 8</td><td>348 ms</td><td>845 ms</td><td>1</td></tr><tr><td>3</td><td>5 of 8</td><td>86 ms</td><td>359 ms</td><td>3</td></tr><tr><td>6</td><td>2 of 8</td><td>17 ms</td><td>208 ms</td><td>6</td></tr></tbody></table></div>
+      <h3 style="margin-top:22px">Message queue (measured)</h3>
+      <div class="scroll"><table style="margin-top:6px"><thead><tr><th>Consumer</th><th>Queue size</th><th>Mean latency</th><th>Producer blocked</th></tr></thead>
+      <tbody><tr><td>fast</td><td>5</td><td>0.09 ms</td><td>0 of 20</td></tr><tr><td>slowed to 5 ms</td><td>5</td><td>22 ms</td><td>11 of 20</td></tr><tr><td>slowed to 5 ms</td><td>1</td><td>7.3 ms</td><td>18 of 20</td></tr><tr><td>slowed to 5 ms</td><td>20</td><td>26.6 ms</td><td>0 of 20</td></tr></tbody></table></div>
+      <p class="note">A bigger queue blocks the producer less but lets each message wait longer. Thread dispatch latency on Windows: mean 0.34 ms, worst 2.0 ms (5.9 × the mean): a general-purpose OS is not real-time.</p>
+    </div>
+  </div>
+</div></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, a = {}, txt) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+function seg(id, cb) { const s = $(id); s.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; s.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); cb(b.dataset.m); }); }
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ---------- 1. step-by-step race ---------- */
+const GOAL = 5;
+let R;
+function resetRace() {
+  R = { counter: 0, mutex: R ? R.mutex : false, owner: null, lost: 0, done: 0, log: [],
+    t: { A: { reg: null, pc: 0, n: 0, read: null }, B: { reg: null, pc: 0, n: 0, read: null } } };
+  drawRace(); logR("Counter starts at 0. Each task will add 1 five times.");
+}
+function logR(s, cls) { R.log.push([s, cls]); if (R.log.length > 8) R.log.shift(); $("rlog").innerHTML = R.log.map(([s, c]) => `<div class="${c || ""}">${s}</div>`).join(""); }
+function stepTask(name) {
+  const t = R.t[name], o = name === "A" ? "B" : "A";
+  if (t.n >= GOAL && t.pc === 0) return false;
+  const prog = R.mutex ? ["lock", "read", "add", "write", "unlock"] : ["read", "add", "write"];
+  const op = prog[t.pc];
+  if (op === "lock") {
+    if (R.owner && R.owner !== name) { logR(`${name} wants the mutex: held by ${o}, so ${name} waits`); drawRace(name); return true; }
+    R.owner = name; logR(`${name} takes the mutex`);
+  } else if (op === "read") { t.reg = R.counter; t.read = R.counter; logR(`${name} reads counter = ${R.counter}`); }
+  else if (op === "add") { t.reg += 1; logR(`${name} adds 1 in its register → ${t.reg}`); }
+  else if (op === "write") {
+    const overwritten = R.counter !== t.read;
+    R.counter = t.reg; t.n++; R.done++;
+    if (overwritten) { R.lost++; logR(`${name} writes ${t.reg}: overwrites ${o}'s update → lost!`, "lost"); }
+    else logR(`${name} writes ${t.reg}`, "ok");
+  } else if (op === "unlock") { R.owner = null; logR(`${name} releases the mutex`); }
+  t.pc = (t.pc + 1) % prog.length;
+  drawRace(name); return true;
+}
+function drawRace(active) {
+  const s = $("rsvg"); s.replaceChildren();
+  const box = (x, y, w, h, stroke, fill) => s.append(el("rect", { x, y, width: w, height: h, rx: 10, fill: fill || css("--panel"), stroke, "stroke-width": 2 }));
+  // shared counter
+  box(240, 20, 160, 90, css("--ink"), css("--soft"));
+  s.append(el("text", { x: 320, y: 46, "text-anchor": "middle", "font-weight": 700 }, "shared counter"));
+  s.append(el("text", { x: 320, y: 92, "text-anchor": "middle", class: "mono", "font-size": 36, "font-weight": 700 }, R.counter));
+  // mutex
+  if (R.mutex) {
+    const held = R.owner, col = held ? (held === "A" ? css("--a") : css("--b")) : css("--mut");
+    box(265, 128, 110, 40, col);
+    s.append(el("text", { x: 320, y: 153, "text-anchor": "middle", "font-weight": 600, fill: col }, held ? "mutex: " + held : "mutex: free"));
+  }
+  ["A", "B"].forEach((n, i) => {
+    const t = R.t[n], x = i ? 450 : 20, col = n === "A" ? css("--a") : css("--b");
+    box(x, 20, 170, 170, col, active === n ? `color-mix(in srgb, ${col} 12%, ${css("--panel")})` : null);
+    s.append(el("text", { x: x + 85, y: 46, "text-anchor": "middle", "font-weight": 700, fill: col }, "task " + n));
+    s.append(el("text", { x: x + 85, y: 76, "text-anchor": "middle", fill: css("--mut") }, "register"));
+    s.append(el("text", { x: x + 85, y: 112, "text-anchor": "middle", class: "mono", "font-size": 30, "font-weight": 700 }, t.reg == null ? "–" : t.reg));
+    s.append(el("text", { x: x + 85, y: 145, "text-anchor": "middle" }, `done ${t.n} of ${GOAL}`));
+    const prog = R.mutex ? ["lock", "read", "add", "write", "unlock"] : ["read", "add", "write"];
+    s.append(el("text", { x: x + 85, y: 172, "text-anchor": "middle", class: "mono", fill: css("--mut") }, t.n >= GOAL && t.pc === 0 ? "finished" : "next: " + prog[t.pc]));
+    // arrow between task and counter
+    const ax = i ? 450 : 190, bx = i ? 400 : 240;
+    s.append(el("line", { x1: ax, y1: 65, x2: bx, y2: 65, stroke: col, "stroke-width": 2, "stroke-dasharray": "5 4" }));
+  });
+  // progress bar
+  const total = 2 * GOAL;
+  s.append(el("text", { x: 20, y: 232, "font-weight": 600 }, `Expected ${total}. Counter ${R.counter}. Lost ${R.lost}.`));
+  s.append(el("rect", { x: 20, y: 246, width: 600, height: 26, rx: 6, fill: css("--soft") }));
+  s.append(el("rect", { x: 20, y: 246, width: 600 * R.counter / total, height: 26, rx: 6, fill: css("--ok") }));
+  if (R.lost) s.append(el("rect", { x: 20 + 600 * R.counter / total, y: 246, width: 600 * R.lost / total, height: 26, fill: css("--red"), opacity: .8 }));
+  $("rCount").textContent = R.counter; $("rExp").textContent = R.done; $("rLost").textContent = R.lost;
+  $("rLostBox").className = "num " + (R.lost ? "bad" : R.done ? "good" : "");
+  const v = $("rVerdict");
+  if (R.done === total) {
+    v.className = "verdict " + (R.lost ? "bad" : "good");
+    v.textContent = R.lost ? `Finished: the counter says ${R.counter}, but 10 increments were done. ${R.lost} update${R.lost > 1 ? "s were" : " was"} overwritten. Try “Mutex”.` : `Finished: exactly 10. ${R.mutex ? "The mutex made read-add-write one indivisible block." : "No switch happened in the middle this time; try again with more switching."}`;
+  } else if (R.lost) { v.className = "verdict bad"; v.textContent = "A task wrote a value based on an old read: the other task's update disappeared. That is a race condition."; }
+  else { v.className = "verdict"; v.textContent = R.mutex ? "With the mutex, the other task must wait until read-add-write is finished." : "Tip: step A once (read), then B three times: both read the same value."; }
+}
+let autoT = null;
+function stopAuto() { clearInterval(autoT); autoT = null; $("autoR").textContent = "▶ Auto (random switches)"; }
+$("stepA").onclick = () => { stopAuto(); stepTask("A"); };
+$("stepB").onclick = () => { stopAuto(); stepTask("B"); };
+$("resetR").onclick = () => { stopAuto(); resetRace(); };
+$("autoR").onclick = () => {
+  if (autoT) return stopAuto();
+  if (R.done >= 2 * GOAL) resetRace();
+  $("autoR").textContent = "❚❚ Pause";
+  autoT = setInterval(() => {
+    const ready = ["A", "B"].filter((n) => R.t[n].n < GOAL || R.t[n].pc !== 0);
+    if (!ready.length) return stopAuto();
+    stepTask(ready[Math.floor(Math.random() * ready.length)]);
+  }, 550);
+};
+seg("mutexSeg", (m) => { stopAuto(); R.mutex = m === "1"; resetRace(); });
+
+/* ---------- 2. 5 x 1000 ---------- */
+const PY = { race: [1001, 1001, 1000], fixed: [5000, 5000, 5000] };
+$("pyRace").innerHTML = [0, 1, 2].map((i) => `<tr><td>${i + 1}</td><td style="color:var(--red);font-weight:700">${PY.race[i].toLocaleString()}</td><td style="color:var(--ok);font-weight:700">${PY.fixed[i].toLocaleString()}</td></tr>`).join("");
+let bigMutex = false, bigQ = 3;
+function runBig() {
+  const q = bigQ, N = 5, GOALB = 1000;
+  let counter = 0, owner = -1;
+  const T = Array.from({ length: N }, () => ({ pc: 0, reg: 0, n: 0 }));
+  const prog = bigMutex ? 5 : 3;
+  let cur = 0, left = 1 + Math.floor(Math.random() * 2 * q), guard = 0;
+  const fin = (t) => t.n >= GOALB && t.pc === 0;
+  while (T.some((t) => !fin(t)) && guard++ < 1e7) {
+    const t = T[cur];
+    if (fin(t) || left <= 0) { cur = Math.floor(Math.random() * N); left = 1 + Math.floor(Math.random() * 2 * q); continue; }
+    left--;
+    const op = bigMutex ? ["lock", "read", "add", "write", "unlock"][t.pc] : ["read", "add", "write"][t.pc];
+    if (op === "lock") { if (owner !== -1 && owner !== cur) { left = 0; continue; } owner = cur; }
+    else if (op === "read") t.reg = counter;
+    else if (op === "add") t.reg++;
+    else if (op === "write") { counter = t.reg; t.n++; }
+    else if (op === "unlock") owner = -1;
+    t.pc = (t.pc + 1) % prog;
+  }
+  const s = $("bsvg"); s.replaceChildren();
+  const w = 600 * counter / 5000;
+  s.append(el("text", { x: 20, y: 22, "font-weight": 600 }, "expected 5,000"));
+  s.append(el("rect", { x: 20, y: 30, width: 600, height: 26, rx: 6, fill: css("--soft"), stroke: css("--line") }));
+  s.append(el("text", { x: 20, y: 82, "font-weight": 600 }, `final counter ${counter.toLocaleString()}`));
+  s.append(el("rect", { x: 20, y: 90, width: Math.max(2, w), height: 26, rx: 6, fill: counter === 5000 ? css("--ok") : css("--red") }));
+  const lost = 5000 - counter, v = $("bVerdict");
+  v.className = "verdict " + (lost ? "bad" : "good");
+  v.textContent = lost ? `${lost.toLocaleString()} of 5,000 updates lost (${(100 * lost / 5000).toFixed(1)}%). Run it again: the number changes every time, which is what makes race conditions hard to find.` : "Exactly 5,000: every read-add-write finished before another task could touch the counter.";
+}
+seg("qSeg", (m) => { bigQ = +m; runBig(); });
+$("runBig").onclick = runBig;
+seg("bigSeg", (m) => { bigMutex = m === "1"; runBig(); });
+
+/* ---------- 3. livelock ---------- */
+let llMode = "lock", llTimer = null;
+function livelock(mode) {
+  // time in 10 ms units, 2 s = 200 units. attempt: hold first lock 2 units, check, back off.
+  // Each attempt: take own lock and try the other for 2 units. If the other task is mid-attempt
+  // (holding its own lock) or inside its critical section, let go and back off.
+  const ev = [[], []], retries = [0, 0], done = [false, false];
+  const next = [0, 0], last = [-99, -99], cs = [null, null];
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let guard = 0; guard < 1000; guard++) {
+    const live = [0, 1].filter((i) => !done[i] && next[i] < 200);
+    if (!live.length) break;
+    const i = live.reduce((a, b) => (next[b] < next[a] ? b : a)), o = 1 - i, start = next[i];
+    const otherTrying = !done[o] && ((last[o] <= start && start < last[o] + 2) || (next[o] >= start && next[o] < start + 2));
+    const otherInCs = cs[o] && cs[o][0] <= start && start < cs[o][1];
+    if (!otherTrying && !otherInCs) { cs[i] = [start, start + 4]; ev[i].push(["cs", start, start + 4]); done[i] = true; continue; }
+    retries[i]++; last[i] = start;
+    const back = mode === "lock" ? 3 : 2 + Math.floor(rnd() * 8);
+    ev[i].push(["try", start, start + 2], ["back", start + 2, start + 2 + back]);
+    next[i] = start + 2 + back;
+  }
+  return { ev, retries, done };
+}
+function drawLL(res, upto) {
+  const s = $("lsvg"); s.replaceChildren();
+  const X = (u) => 70 + u * 2.8, cols = [css("--a"), css("--b")];
+  ["T1", "T2"].forEach((n, i) => {
+    const y = 30 + i * 60;
+    s.append(el("text", { x: 10, y: y + 22, "font-weight": 700, fill: cols[i] }, n));
+    s.append(el("rect", { x: 70, y, width: 560, height: 34, fill: css("--soft"), rx: 4 }));
+    for (const [k, a, b] of res.ev[i]) {
+      if (a >= upto) break;
+      const e = Math.min(b, upto, 200);
+      s.append(el("rect", { x: X(a), y: y + 3, width: Math.max(1, X(e) - X(a) - 1), height: 28, rx: 3, fill: k === "cs" ? css("--ok") : k === "try" ? cols[i] : css("--line") }));
+    }
+  });
+  for (let u = 0; u <= 200; u += 50) { s.append(el("text", { x: X(u), y: 162, "text-anchor": "middle", fill: css("--mut") }, u * 10 + " ms")); }
+  const vis = (i) => res.ev[i].filter(([k, a]) => k === "try" && a < upto).length;
+  $("llR1").textContent = vis(0); $("llR2").textContent = vis(1);
+  const fin = res.ev.filter((e) => e.some(([k, a]) => k === "cs" && a < upto)).length;
+  $("llDone").textContent = `${fin} of 2`;
+  $("llDoneBox").className = "num " + (upto >= 200 ? (fin === 2 ? "good" : "bad") : "");
+}
+function runLL() {
+  clearInterval(llTimer);
+  const res = livelock(llMode); let u = 0;
+  const rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (rm) return drawLL(res, 200);
+  llTimer = setInterval(() => { u += 2; drawLL(res, u); if (u >= 200) clearInterval(llTimer); }, 30);
+}
+$("llRun").onclick = runLL;
+seg("llSeg", (m) => { llMode = m; runLL(); });
+drawLL(livelock("lock"), 200);
+
+/* ---------- 4. semaphore ---------- */
+const HOLD = [105, 95, 120, 90, 110, 100, 115, 110];   // ms each task keeps its block
+function sem(N) {
+  const free = Array(N).fill(0), r = [];
+  HOLD.forEach((h, i) => { free.sort((a, b) => a - b); const st = free[0]; free[0] = st + h; r.push({ wait: st, start: st, end: st + h }); });
+  return r;
+}
+function drawSem() {
+  const N = +$("ns").value; $("nso").textContent = `${N} block${N > 1 ? "s" : ""}`;
+  const r = sem(N), end = Math.max(...r.map((x) => x.end));
+  const s = $("ssvg"); s.replaceChildren();
+  const scale = 540 / 900, X = (ms) => 80 + ms * scale;
+  r.forEach((x, i) => {
+    const y = 12 + i * 32;
+    s.append(el("text", { x: 10, y: y + 18, "font-weight": 600 }, "task " + (i + 1)));
+    if (x.wait) s.append(el("rect", { x: X(0), y: y + 2, width: X(x.wait) - X(0), height: 22, rx: 3, fill: css("--line") }));
+    s.append(el("rect", { x: X(x.start), y: y + 2, width: X(x.end) - X(x.start) - 1, height: 22, rx: 3, fill: css("--a") }));
+  });
+  for (let ms = 0; ms <= 900; ms += 300) s.append(el("text", { x: X(ms), y: 290, "text-anchor": "middle", fill: css("--mut") }, ms + " ms"));
+  const mean = r.reduce((a, x) => a + x.wait, 0) / r.length;
+  $("sMean").textContent = Math.round(mean) + " ms"; $("sTot").textContent = end + " ms"; $("sPeak").textContent = Math.min(N, 8) + " of " + N;
+}
+$("ns").oninput = drawSem; drawSem();
+
+resetRace(); runBig();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { drawRace(); runBig(); drawSem(); drawLL(livelock(llMode), 200); });
+</script>
+</body>
+</html>

@@ -1,1 +1,2 @@
 matplotlib>=3.5
+streamlit>=1.68   # only for web_app.py (the web pages); the simulations need no extra packages

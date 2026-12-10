@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Lab</title>
+<meta name="claude:search" content="Interactive producer-consumer deadlock lab for a real-time systems class: three producers and three consumers share a bounded buffer and a statistics record protected by two locks. Run the flawed lock order and watch the system freeze, with a watchdog that prints who holds and waits for each lock and draws the wait-for cycle; switch to one global lock order and it never freezes. Includes Coffman's four conditions and the measured buffer capacity sweep from the Python code.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@400;600&family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Same visual system as the MC project pages: Overpass, sea-blue header band, white panels,
+   magenta for the selected control and key figures, green = ok, brown/red = problem.
+   Task colours: A / producers = sea blue, B / consumers = brown, third = violet. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--band:light-dark(#bfe3ee,#123344);--ink:light-dark(#13242e,#e6eef0);--mut:light-dark(#4d5f68,#9fb3ba);--line:light-dark(#d6d3c4,#2b4552);--panel:light-dark(#ffffff,#132a35);--soft:light-dark(#e8f4f8,#1b3d4d);--mag:light-dark(#d6127e,#ff4fa8);--ok:light-dark(#2e8b57,#5fcf8f);--red:light-dark(#b8321f,#ff6b5b);--a:light-dark(#1d6f8f,#5cbfe0);--b:light-dark(#a8551b,#e08a4c);--c:light-dark(#6b4fbb,#a891f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:clamp(22px,2.6vw,28px)}h3{font-size:19px}
+p{margin:.4em 0 0;max-width:70ch}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(4vw,16px)}.band.alt{background:color-mix(in srgb,var(--band) 35%,var(--bg))}
+.wrap{max-width:1240px;margin:0 auto}.top{background:var(--band)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;margin-top:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn,.seg button{font:600 16px Overpass,sans-serif;min-height:44px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.btn.a{border-color:var(--a);color:var(--a)}.btn.b{border-color:var(--b);color:var(--b)}
+.btn.main{background:var(--mag);border-color:var(--mag);color:#fff}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button[aria-pressed=true]{background:var(--mag);border-color:var(--mag);color:#fff}
+.btn:hover,.seg button:hover{border-color:var(--mag)}button:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+label{font-weight:600}.rng{display:flex;align-items:center;gap:12px}.rng output{font-weight:800;white-space:nowrap;min-width:5.5em;text-align:right}
+input[type=range]{flex:1;accent-color:var(--mag);height:40px}
+.mono{font-family:"Overpass Mono",ui-monospace,monospace}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:12px}
+.num{border-top:2px solid var(--ink);padding-top:6px}.num b{display:block;font-size:clamp(20px,2.4vw,28px);font-weight:800;line-height:1.1;white-space:nowrap}
+.num span{color:var(--mut);font-size:14px}.num.bad b{color:var(--red)}.num.good b{color:var(--ok)}.num.key b{color:var(--mag)}
+.verdict{margin-top:12px;padding:12px 14px;border-radius:8px;background:var(--band);font-weight:600}
+.verdict.bad{background:color-mix(in srgb,var(--red) 20%,var(--bg))}.verdict.good{background:color-mix(in srgb,var(--ok) 20%,var(--bg))}
+.tag{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 9px;border-radius:99px;background:var(--soft);color:var(--mut)}
+.tag.live{background:color-mix(in srgb,var(--mag) 16%,var(--panel));color:var(--mag)}
+.note{color:var(--mut);font-size:14px;margin-top:8px}
+.log{font:14px/1.6 "Overpass Mono",ui-monospace,monospace;background:var(--soft);border-radius:8px;padding:10px 12px;min-height:12.5em;margin-top:12px;overflow:hidden}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.log .lost{color:var(--red);font-weight:600}.log .ok{color:var(--ok)}
+pre.log{white-space:pre;overflow-x:auto;min-height:0}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-weight:800}.scroll{overflow-x:auto}
+tr.cur td{background:color-mix(in srgb,var(--mag) 12%,transparent)}td.best{font-weight:800;color:var(--mag)}
+svg{display:block;width:100%;height:auto;font-family:Overpass,sans-serif;font-size:16px;fill:var(--ink)}
+svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Producer-consumer deadlock</h1>
+  <p>Real-Time Systems mini project 3.2, Group 2. Three producers and three consumers share a buffer of 5 items (<span class="mono">buffer_lock</span>) and a statistics record (<span class="mono">stats_lock</span>). Take the two locks in opposite orders and the system freezes; take them in one global order and it never does. <span class="tag live">live model</span> parts run in your browser; <span class="tag">measured</span> numbers come from our Python threading code.</p>
+</div></header>
+
+<main>
+<section class="band"><div class="wrap">
+  <h2>1 · Run the system and watch the locks</h2>
+  <p>A solid line means a task <b>holds</b> a lock. A dashed arrow means it is <b>waiting</b> for one. The watchdog raises the alarm when no item has moved for a while, then prints who holds and who waits, like our Python watchdog.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Lock order:</span><div class="seg" id="modeSeg"><button aria-pressed="true" data-m="flawed">Flawed (opposite orders)</button><button aria-pressed="false" data-m="fixed">Fixed (one global order)</button></div></div>
+      <svg id="dsvg" viewBox="0 0 680 400" role="img" aria-label="Producers, consumers, the two locks and the buffer"></svg>
+      <div class="btns">
+        <button class="btn main" id="run">▶ Run</button><button class="btn" id="step">Step</button><button class="btn" id="reset">Reset</button>
+      </div>
+      <div style="margin-top:8px"><label for="spd">Speed</label><div class="rng"><input type="range" id="spd" min="2" max="60" value="12"><output id="spdo"></output></div></div>
+    </div>
+    <div class="panel">
+      <div class="nums">
+        <div class="num key"><b id="prod">0</b><span>items produced</span></div>
+        <div class="num"><b id="cons">0</b><span>items consumed</span></div>
+        <div class="num" id="stBox"><b id="st">running</b><span>status</span></div>
+      </div>
+      <div class="log" id="dlog" aria-live="polite"></div>
+      <div class="verdict" id="dv">Press Run. With the flawed order the system usually freezes within a few dozen items.</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>2 · Why it freezes: the code and Coffman's four conditions</h2>
+  <p>A deadlock needs all four conditions at once. The first three come with any lock. The fix removes the fourth, circular wait, by making every task take the locks in the same order.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag" id="codeTag">flawed.py</span>
+      <pre class="log" id="code" style="margin-top:10px"></pre>
+    </div>
+    <div class="panel">
+      <div class="scroll"><table>
+        <thead><tr><th>Coffman condition</th><th>Meaning</th><th id="cmode">Flawed</th></tr></thead>
+        <tbody id="coff"></tbody>
+      </table></div>
+      <h3 style="margin-top:22px">Many runs at once</h3>
+      <p class="note" style="margin-top:4px">20 runs of the live model, each until 3,000 items are consumed or the system freezes.</p>
+      <div class="btns"><button class="btn main" id="batch">Run 20 times: flawed and fixed</button></div>
+      <div class="verdict" id="bv">Measured in Python: flawed 5 of 5 runs stuck (plus 3 of 3 caught by the watchdog at 1.1 s); fixed 23 of 23 runs moved all 3,000 items.</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>3 · The watchdog's evidence, as printed by Python</h2>
+  <div class="two">
+    <div class="panel">
+      <span class="tag">measured · Python, run 1</span>
+      <pre class="log" style="margin-top:10px">[watchdog   1.11 s] NO PROGRESS for 1.0 s:
+  produced count stuck at 85 of 3000 -> DEADLOCK
+  lock-wait snapshot:
+    buffer_lock  held by Producer-3
+    stats_lock   held by Consumer-3
+    Producer-1   is waiting for buffer_lock
+    Producer-2   is waiting for buffer_lock
+    Producer-3   is waiting for stats_lock
+    Consumer-1   is waiting for stats_lock
+    Consumer-2   is waiting for stats_lock
+    Consumer-3   is waiting for buffer_lock
+  wait-for cycle: Consumer-3 -> [buffer_lock]
+     -> Producer-3 -> [stats_lock] -> Consumer-3</pre>
+    </div>
+    <div class="panel">
+      <span class="tag">measured · Python</span>
+      <div class="scroll"><table style="margin-top:10px"><thead><tr><th>Version</th><th>Runs</th><th>Result</th></tr></thead>
+      <tbody><tr><td>Flawed, time limit 5 s</td><td>5</td><td style="color:var(--red);font-weight:800">5 stuck (24–90 items)</td></tr>
+      <tr><td>Flawed + watchdog</td><td>3</td><td>3 caught at 1.11–1.18 s</td></tr>
+      <tr><td>Fixed order</td><td>23</td><td style="color:var(--ok);font-weight:800">23 finished, 0.83–0.92 s</td></tr></tbody></table></div>
+      <p class="note">The watchdog also printed the source line where each task was stuck: producers at <span class="mono">with st.stats_lock</span> while holding the buffer, consumers at <span class="mono">with st.stats_lock</span> first: the opposite order.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>4 · How big should the buffer be?</h2>
+  <p>With the fixed version we tried capacities 1 to 50, five runs each, 3,000 items. A bigger buffer means less waiting, but after about 5 slots it only costs memory.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag">measured · Python</span>
+      <div class="seg" id="capSeg" style="margin-top:10px"></div>
+      <svg id="csvg" viewBox="0 0 640 300" role="img" aria-label="Blocking time per item against buffer capacity"></svg>
+    </div>
+    <div class="panel">
+      <div class="nums">
+        <div class="num key"><b id="cTp"></b><span>items per second</span></div>
+        <div class="num"><b id="cBl"></b><span>blocking per item</span></div>
+        <div class="num"><b id="cSh"></b><span>of the possible reduction</span></div>
+      </div>
+      <div class="verdict" id="cv"></div>
+      <div class="scroll"><table style="margin-top:12px"><thead><tr><th>Capacity</th><th>Items / s</th><th>Blocking</th><th>Items that waited</th></tr></thead><tbody id="ctab"></tbody></table></div>
+    </div>
+  </div>
+</div></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, a = {}, txt) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+function seg(id, cb) { const s = $(id); s.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; s.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); cb(b.dataset.m); }); }
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const NAMES = { P1: "Producer-1", P2: "Producer-2", P3: "Producer-3", C1: "Consumer-1", C2: "Consumer-2", C3: "Consumer-3" };
+
+/* ---------- the model ---------- */
+let mode = "flawed", S, timer = null;
+function fresh(m, rnd = Math.random) {
+  return { mode: m, rnd, cap: 5, buf: 0, locks: { buffer: null, stats: null }, produced: 0, consumed: 0, tick: 0, last: 0, alarm: null, log: [],
+    tasks: ["P1", "P2", "P3", "C1", "C2", "C3"].map((id) => ({ id, kind: id[0], pc: 0, want: null, note: "" })) };
+}
+function acquire(S, t, L) { if (S.locks[L] === null || S.locks[L] === t.id) { S.locks[L] = t.id; t.want = null; return true; } t.want = L; return false; }
+function rel(S, L) { S.locks[L] = null; }
+function stepTask(S, t) {
+  const fixed = S.mode === "fixed";
+  // Work inside the locks is short, so it is done in one step; a task can only be preempted
+  // between steps, i.e. while holding its first lock and before asking for the second.
+  const finishP = () => { S.produced++; S.last = S.tick; rel(S, "stats"); rel(S, "buffer"); t.pc = 0; };
+  const finishC = () => { S.consumed++; S.last = S.tick; rel(S, "stats"); rel(S, "buffer"); t.pc = 4; };
+  if (t.kind === "P") {          // producer (both versions): buffer first, then stats
+    switch (t.pc) {
+      case 0: t.note = "makes an item"; t.pc = 1; break;
+      case 1: if (!acquire(S, t, "buffer")) break;
+        if (S.buf >= S.cap) { rel(S, "buffer"); t.note = "buffer full, waits for space"; break; }
+        S.buf++; t.pc = 2;
+        if (acquire(S, t, "stats")) finishP(); break;
+      case 2: if (acquire(S, t, "stats")) finishP(); break;
+    }
+  } else if (!fixed) {           // flawed consumer: stats first, then buffer
+    switch (t.pc) {
+      case 0: if (S.buf === 0) { t.note = "no item yet, waits"; break; } if (acquire(S, t, "stats")) t.pc = 1; break;
+      case 1: if (!acquire(S, t, "buffer")) break;
+        if (S.buf === 0) { rel(S, "buffer"); t.note = "buffer empty, waits for an item (still holds stats_lock)"; break; }
+        S.buf--; finishC(); break;
+      case 4: t.note = "uses the item"; t.pc = 0; break;
+    }
+  } else {                       // fixed consumer: buffer first, then stats
+    switch (t.pc) {
+      case 0: if (!acquire(S, t, "buffer")) break;
+        if (S.buf === 0) { rel(S, "buffer"); t.note = "buffer empty, waits for an item"; break; }
+        S.buf--; t.pc = 2;
+        if (acquire(S, t, "stats")) finishC(); break;
+      case 2: if (acquire(S, t, "stats")) finishC(); break;
+      case 4: t.note = "uses the item"; t.pc = 0; break;
+    }
+  }
+}
+const blocked = (S, t) => t.want && S.locks[t.want] !== null && S.locks[t.want] !== t.id;
+function cycle(S) {
+  for (const start of S.tasks) {
+    const seen = []; let t = start;
+    while (t && blocked(S, t)) {
+      const i = seen.indexOf(t.id);
+      if (i >= 0) return seen.slice(i);
+      seen.push(t.id); t = S.tasks.find((x) => x.id === S.locks[t.want]);
+    }
+  }
+  return null;
+}
+const PRE = 0.03;
+const WATCH = 150;        // ticks without an item moving -> alarm
+function tick(S) {
+  if (S.alarm) return false;
+  S.tick++;
+  const run = S.tasks.filter((t) => !blocked(S, t));
+  // the chosen task keeps the CPU for a few steps; it is preempted at a random point (chance PRE per step)
+  if (run.length) { const t = run[Math.floor(S.rnd() * run.length)]; let n = 0; do stepTask(S, t); while (!blocked(S, t) && S.rnd() > PRE && ++n < 8); }
+  if (S.tick - S.last > WATCH || !run.length) { S.alarm = { cyc: cycle(S), at: S.tick }; return false; }
+  return true;
+}
+
+/* ---------- drawing ---------- */
+const POS = { P1: [70, 70], P2: [70, 200], P3: [70, 330], C1: [610, 70], C2: [610, 200], C3: [610, 330] };
+const LK = { buffer: [340, 92], stats: [340, 318] };
+function draw() {
+  const s = $("dsvg"); s.replaceChildren();
+  const defs = el("defs");
+  for (const [id, col] of [["arw", css("--mut")], ["arr", css("--red")]]) {
+    const m = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+    m.append(el("path", { d: "M0,0 L10,5 L0,10 z", fill: col })); defs.append(m);
+  }
+  s.append(defs);
+  const cyc = S.alarm && S.alarm.cyc ? S.alarm.cyc : [];
+  const kc = (t) => (t.kind === "P" ? css("--a") : css("--b"));
+  // edges
+  for (const t of S.tasks) {
+    const [x, y] = POS[t.id];
+    for (const L of ["buffer", "stats"]) {
+      const [lx, ly] = LK[L];
+      if (S.locks[L] === t.id) s.append(el("line", { x1: lx, y1: ly, x2: x + (x < 340 ? 55 : -55), y2: y, stroke: kc(t), "stroke-width": 5, "stroke-linecap": "round" }));
+    }
+    if (blocked(S, t)) {
+      const [lx, ly] = LK[t.want], inCyc = cyc.includes(t.id);
+      const sx = x + (x < 340 ? 55 : -55), ex = lx + (x < 340 ? -36 : 36);
+      s.append(el("line", { x1: sx, y1: y, x2: ex, y2: ly + (y < ly ? -14 : y > ly ? 14 : 0), stroke: inCyc ? css("--red") : css("--mut"), "stroke-width": inCyc ? 3.5 : 2, "stroke-dasharray": "7 5", "marker-end": inCyc ? "url(#arr)" : "url(#arw)" }));
+    }
+  }
+  // locks
+  for (const L of ["buffer", "stats"]) {
+    const [lx, ly] = LK[L], own = S.locks[L], ot = S.tasks.find((t) => t.id === own);
+    s.append(el("rect", { x: lx - 78, y: ly - 26, width: 156, height: 52, rx: 26, fill: css("--panel"), stroke: own ? kc(ot) : css("--line"), "stroke-width": 3 }));
+    s.append(el("text", { x: lx, y: ly - 3, "text-anchor": "middle", class: "mono", "font-weight": 700 }, L + "_lock"));
+    s.append(el("text", { x: lx, y: ly + 17, "text-anchor": "middle", fill: css("--mut"), "font-size": 14 }, own ? "held by " + own : "free"));
+  }
+  // buffer slots
+  const w = 40, x0 = 340 - (S.cap * w) / 2;
+  s.append(el("text", { x: 340, y: 178, "text-anchor": "middle", fill: css("--mut"), "font-size": 14 }, `buffer ${S.buf} of ${S.cap}`));
+  for (let i = 0; i < S.cap; i++) s.append(el("rect", { x: x0 + i * w + 2, y: 188, width: w - 4, height: 34, rx: 5, fill: i < S.buf ? css("--mag") : css("--soft"), stroke: css("--line") }));
+  // tasks
+  for (const t of S.tasks) {
+    const [x, y] = POS[t.id], inCyc = cyc.includes(t.id), b = blocked(S, t);
+    s.append(el("rect", { x: x - 55, y: y - 26, width: 110, height: 52, rx: 10, fill: css("--panel"), stroke: inCyc ? css("--red") : kc(t), "stroke-width": inCyc ? 4 : 2.5 }));
+    s.append(el("text", { x, y: y - 2, "text-anchor": "middle", "font-weight": 800, fill: kc(t) }, NAMES[t.id]));
+    s.append(el("text", { x, y: y + 17, "text-anchor": "middle", "font-size": 14, fill: b ? css("--red") : css("--mut") }, b ? "waiting" : "running"));
+  }
+  $("prod").textContent = S.produced; $("cons").textContent = S.consumed;
+  $("st").textContent = S.alarm ? "DEADLOCK" : "running";
+  $("stBox").className = "num " + (S.alarm ? "bad" : "good");
+}
+function logLine(s, cls) { S.log.push([s, cls]); if (S.log.length > 16) S.log.shift(); $("dlog").innerHTML = S.log.map(([s, c]) => `<div class="${c || ""}">${s}</div>`).join(""); }
+function report() {
+  const c = S.alarm.cyc;
+  S.log = [];
+  logLine(`[watchdog tick ${S.alarm.at}] NO PROGRESS: produced stuck at ${S.produced} -> DEADLOCK`, "lost");
+  for (const L of ["buffer", "stats"]) logLine(`  ${L}_lock  held by ${NAMES[S.locks[L]] || "nobody"}`);
+  for (const t of S.tasks) if (blocked(S, t)) logLine(`  ${NAMES[t.id]} is waiting for ${t.want}_lock`);
+  if (c) { logLine("  wait-for cycle:", "lost"); c.forEach((id) => logLine(`    ${NAMES[id]} -> [${S.tasks.find((t) => t.id === id).want}_lock] ->`, "lost")); logLine(`    ${NAMES[c[0]]}  (back to the start)`, "lost"); }
+  const v = $("dv"); v.className = "verdict bad";
+  v.textContent = c ? `Frozen after ${S.produced} items. ${NAMES[c[0]]} waits for a lock that ${NAMES[c[1 % c.length]]} holds, and the other way round. Nobody can ever continue: that is the circular wait.` : "No progress, but no cycle: the tasks are waiting for space or items.";
+}
+let lastNote = "";
+function advance() {
+  const before = S.produced + S.consumed;
+  const ok = tick(S);
+  const moved = S.produced + S.consumed > before;
+  if (moved) logLine(`tick ${S.tick}: produced ${S.produced}, consumed ${S.consumed}`, "ok");
+  else { const t = S.tasks.find((x) => x.note && x.note !== lastNote && x.note.includes("waits")); if (t) { lastNote = t.note; logLine(`${NAMES[t.id]}: ${t.note}`); } }
+  if (!ok) { stop(); report(); }
+  else if (S.mode === "fixed" && S.consumed > 0) { const v = $("dv"); v.className = "verdict good"; v.textContent = "Every task takes buffer_lock first, then stats_lock. A task can wait for stats_lock only while holding buffer_lock, so no cycle can form: the system keeps running."; }
+  draw();
+}
+function stop() { clearInterval(timer); timer = null; $("run").textContent = "▶ Run"; }
+function start() { if (S.alarm) reset(); stop(); $("run").textContent = "❚❚ Pause"; timer = setInterval(advance, 1000 / +$("spd").value); }
+function reset() { stop(); S = fresh(mode); lastNote = ""; S.log = []; $("dlog").innerHTML = ""; logLine(mode === "flawed" ? "Producers: buffer_lock → stats_lock. Consumers: stats_lock → buffer_lock." : "Everybody: buffer_lock → stats_lock."); const v = $("dv"); v.className = "verdict"; v.textContent = mode === "flawed" ? "Press Run. With the flawed order the system usually freezes within a few dozen items." : "Press Run. With one global order it keeps running for ever."; draw(); }
+$("run").onclick = () => (timer ? stop() : start());
+$("step").onclick = () => { stop(); if (S.alarm) reset(); advance(); };
+$("reset").onclick = reset;
+const spdo = () => ($("spdo").textContent = $("spd").value + " steps/s");
+$("spd").oninput = () => { spdo(); if (timer) start(); }; spdo();
+seg("modeSeg", (m) => { mode = m; reset(); showCode(); });
+
+/* ---------- code + Coffman ---------- */
+const CODE = {
+  flawed: `# producer
+with st.buffer_lock:          # 1st: buffer
+    put the item
+    with st.stats_lock:       # 2nd: statistics
+        produced += 1
+
+# consumer                    <-- OPPOSITE order
+with st.stats_lock:           # 1st: statistics
+    with st.buffer_lock:      # 2nd: buffer
+        wait until not empty
+        take the item
+        consumed += 1`,
+  fixed: `# producer
+with st.buffer_lock:          # 1st: buffer
+    put the item
+    with st.stats_lock:       # 2nd: statistics
+        produced += 1
+
+# consumer                    <-- SAME order
+with st.buffer_lock:          # 1st: buffer
+    wait until not empty
+    take the item
+    with st.stats_lock:       # 2nd: statistics
+        consumed += 1` };
+function showCode() {
+  $("code").textContent = CODE[mode]; $("codeTag").textContent = mode === "flawed" ? "flawed.py (simplified)" : "fixed.py (simplified)";
+  $("cmode").textContent = mode === "flawed" ? "Flawed" : "Fixed";
+  const rows = [["Mutual exclusion", "one owner per lock", true], ["Hold and wait", "keep one lock, ask for another", true], ["No preemption", "a lock is never taken away", true], ["Circular wait", "A waits for B, B waits for A", mode === "flawed"]];
+  $("coff").innerHTML = rows.map(([a, b, y]) => `<tr><td>${a}</td><td style="text-align:left;white-space:normal">${b}</td><td style="font-weight:800;color:${y ? "var(--red)" : "var(--ok)"}">${y ? "✓ holds" : "✗ removed"}</td></tr>`).join("");
+}
+
+/* ---------- batch ---------- */
+function rng(seed) { return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); }
+$("batch").onclick = () => {
+  const res = {};
+  for (const m of ["flawed", "fixed"]) {
+    let frozen = 0, items = [];
+    for (let k = 0; k < 20; k++) {
+      const X = fresh(m, rng(1000 + k));
+      while (X.consumed < 3000 && tick(X));
+      if (X.alarm) { frozen++; items.push(X.produced); }
+    }
+    res[m] = { frozen, items };
+  }
+  const f = res.flawed, x = res.fixed, v = $("bv");
+  const range = f.items.length ? ` after ${Math.min(...f.items)}–${Math.max(...f.items)} items` : "";
+  v.className = "verdict " + (x.frozen ? "bad" : "good");
+  v.textContent = `Live model: flawed froze in ${f.frozen} of 20 runs${range}; fixed froze in ${x.frozen} of 20 and moved all 3,000 items every time. Python measured the same: flawed 5 of 5 stuck, fixed 23 of 23 finished.`;
+};
+
+/* ---------- capacity sweep (measured) ---------- */
+const CAP = [1, 2, 5, 10, 25, 50], TP = [3114, 3300, 3455, 3418, 3457, 3409], BL = [0.268, 0.144, 0.079, 0.060, 0.051, 0.046], SH = [0, 56, 85, 94, 98, 100], WT = ["29.8% / 29.3%", "14.4% / 16.3%", "6.8% / 6.5%", "4.2% / 3.5%", "2.1% / 2.9%", "0.2% / 2.9%"];
+let ci = 2;
+function drawCap() {
+  const s = $("csvg"); s.replaceChildren();
+  const X = (i) => 70 + i * 104, Y = (v) => 250 - v / 0.3 * 210;
+  for (const v of [0, 0.1, 0.2, 0.3]) { s.append(el("line", { x1: 60, x2: 620, y1: Y(v), y2: Y(v), stroke: css("--line") })); s.append(el("text", { x: 54, y: Y(v) + 5, "text-anchor": "end", "font-size": 14, fill: css("--mut") }, v.toFixed(1))); }
+  s.append(el("text", { x: 60, y: 22, "font-size": 14, fill: css("--mut") }, "blocking time per item (ms, producer + consumer)"));
+  s.append(el("path", { d: CAP.map((c, i) => `${i ? "L" : "M"}${X(i)},${Y(BL[i])}`).join(""), fill: "none", stroke: css("--a"), "stroke-width": 3 }));
+  s.append(el("line", { x1: X(2), x2: X(2), y1: 30, y2: 250, stroke: css("--mag"), "stroke-dasharray": "5 5" }));
+  s.append(el("text", { x: X(2) + 8, y: 46, fill: css("--mag"), "font-weight": 700, "font-size": 14 }, "diminishing returns from 5"));
+  CAP.forEach((c, i) => {
+    s.append(el("circle", { cx: X(i), cy: Y(BL[i]), r: i === ci ? 9 : 6, fill: i === ci ? css("--mag") : css("--a"), stroke: css("--panel"), "stroke-width": 2 }));
+    s.append(el("text", { x: X(i), y: 280, "text-anchor": "middle", "font-weight": i === ci ? 800 : 400 }, c));
+  });
+  s.append(el("text", { x: 620, y: 298, "text-anchor": "end", "font-size": 14, fill: css("--mut") }, "buffer capacity (slots)"));
+  $("cTp").textContent = TP[ci].toLocaleString(); $("cBl").textContent = BL[ci].toFixed(3) + " ms"; $("cSh").textContent = SH[ci] + "%";
+  const v = $("cv");
+  v.textContent = ci < 2 ? `Capacity ${CAP[ci]}: tasks often wait because the buffer is full or empty (${WT[ci]} of items waited).` : ci === 2 ? "Capacity 5: already 85% of the possible reduction in blocking. This is the point of diminishing returns." : `Capacity ${CAP[ci]}: throughput is no better than at 5 (${TP[ci].toLocaleString()} vs 3,455 items/s); the extra slots only use memory.`;
+  v.className = "verdict " + (ci === 2 ? "good" : "");
+  $("ctab").innerHTML = CAP.map((c, i) => `<tr class="${i === ci ? "cur" : ""}"><td>${c}</td><td>${TP[i].toLocaleString()}</td><td>${BL[i].toFixed(3)} ms</td><td>${WT[i]}</td></tr>`).join("");
+}
+$("capSeg").innerHTML = CAP.map((c, i) => `<button aria-pressed="${i === ci}" data-m="${i}">${c} slot${c > 1 ? "s" : ""}</button>`).join("");
+seg("capSeg", (m) => { ci = +m; drawCap(); });
+
+reset(); showCode(); drawCap();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { draw(); drawCap(); });
+</script>
+</body>
+</html>

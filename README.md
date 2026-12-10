@@ -49,6 +49,27 @@ python producer-consumer-deadlock/code/run_all.py            # 7 steps, about 1.
 python interrupt-latency/code/run_all.py                     # 3 steps, about 3 min (--quick for a short trial)
 ```
 
+### Interactive web pages (for presenting)
+
+Each project also has a web page, `web/index.html`, with a **live model** of the problem (step two tasks
+through a lost update, watch the deadlock form between the two locks, watch interrupts preempt each other on
+a CPU timeline) next to the **numbers measured by the Python code**. Serve all three with Streamlit:
+
+```powershell
+streamlit run web_app.py
+```
+
+| Page | Address |
+|---|---|
+| list of the three projects | http://localhost:8501/ |
+| 1. Race conditions and synchronization | http://localhost:8501/race |
+| 2. Producer-consumer deadlock | http://localhost:8501/deadlock |
+| 3. Interrupt latency | http://localhost:8501/latency |
+
+The pages also open directly from the file (double-click `web/index.html`); nothing needs installing for that.
+Windows note: if installing Streamlit fails with a long-path error, create the virtual environment in a short
+folder such as `C:\venvs\rts` and install there.
+
 Every step is also its own script, so it can be run and explained on its own. Results go into each
 folder's `output/`, and each folder has its own README and Word report.
 

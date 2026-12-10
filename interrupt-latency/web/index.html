@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interrupt Latency Lab</title>
+<meta name="claude:search" content="Interactive interrupt latency lab for a real-time systems class: three periodic interrupt sources share one CPU with top halves (ISRs) that preempt everything and bottom halves scheduled by priority. Watch a live CPU timeline, move work into or out of the ISR, shorten the highest-priority period until the CPU is overloaded, and compare the live model with the latencies measured by the Python simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass+Mono:wght@400;600&family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* Same visual system as the MC project pages: Overpass, sea-blue header band, white panels,
+   magenta for the selected control and key figures, green = ok, brown/red = problem.
+   Task colours: A / producers = sea blue, B / consumers = brown, third = violet. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--band:light-dark(#bfe3ee,#123344);--ink:light-dark(#13242e,#e6eef0);--mut:light-dark(#4d5f68,#9fb3ba);--line:light-dark(#d6d3c4,#2b4552);--panel:light-dark(#ffffff,#132a35);--soft:light-dark(#e8f4f8,#1b3d4d);--mag:light-dark(#d6127e,#ff4fa8);--ok:light-dark(#2e8b57,#5fcf8f);--red:light-dark(#b8321f,#ff6b5b);--a:light-dark(#1d6f8f,#5cbfe0);--b:light-dark(#a8551b,#e08a4c);--c:light-dark(#6b4fbb,#a891f0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,48px)}h2{font-size:clamp(22px,2.6vw,28px)}h3{font-size:19px}
+p{margin:.4em 0 0;max-width:70ch}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(4vw,16px)}.band.alt{background:color-mix(in srgb,var(--band) 35%,var(--bg))}
+.wrap{max-width:1240px;margin:0 auto}.top{background:var(--band)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;margin-top:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn,.seg button{font:600 16px Overpass,sans-serif;min-height:44px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.btn.a{border-color:var(--a);color:var(--a)}.btn.b{border-color:var(--b);color:var(--b)}
+.btn.main{background:var(--mag);border-color:var(--mag);color:#fff}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button[aria-pressed=true]{background:var(--mag);border-color:var(--mag);color:#fff}
+.btn:hover,.seg button:hover{border-color:var(--mag)}button:focus-visible,input:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+label{font-weight:600}.rng{display:flex;align-items:center;gap:12px}.rng output{font-weight:800;white-space:nowrap;min-width:5.5em;text-align:right}
+input[type=range]{flex:1;accent-color:var(--mag);height:40px}
+.mono{font-family:"Overpass Mono",ui-monospace,monospace}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:10px;margin-top:12px}
+.num{border-top:2px solid var(--ink);padding-top:6px}.num b{display:block;font-size:clamp(20px,2.4vw,28px);font-weight:800;line-height:1.1;white-space:nowrap}
+.num span{color:var(--mut);font-size:14px}.num.bad b{color:var(--red)}.num.good b{color:var(--ok)}.num.key b{color:var(--mag)}
+.verdict{margin-top:12px;padding:12px 14px;border-radius:8px;background:var(--band);font-weight:600}
+.verdict.bad{background:color-mix(in srgb,var(--red) 20%,var(--bg))}.verdict.good{background:color-mix(in srgb,var(--ok) 20%,var(--bg))}
+.tag{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;padding:2px 9px;border-radius:99px;background:var(--soft);color:var(--mut)}
+.tag.live{background:color-mix(in srgb,var(--mag) 16%,var(--panel));color:var(--mag)}
+.note{color:var(--mut);font-size:14px;margin-top:8px}
+.log{font:14px/1.6 "Overpass Mono",ui-monospace,monospace;background:var(--soft);border-radius:8px;padding:10px 12px;min-height:12.5em;margin-top:12px;overflow:hidden}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.log .lost{color:var(--red);font-weight:600}.log .ok{color:var(--ok)}
+pre.log{white-space:pre;overflow-x:auto;min-height:0}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{font-weight:800}.scroll{overflow-x:auto}
+tr.cur td{background:color-mix(in srgb,var(--mag) 12%,transparent)}td.best{font-weight:800;color:var(--mag)}
+svg{display:block;width:100%;height:auto;font-family:Overpass,sans-serif;font-size:16px;fill:var(--ink)}
+svg .mono{font-family:"Overpass Mono",ui-monospace,monospace}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <h1>Interrupt latency: top halves and bottom halves</h1>
+  <p>Real-Time Systems mini project 3.3, Group 2. Three interrupt sources share one CPU. Each interrupt has a short <b>top half</b> (the ISR, runs at once and preempts everything) and a <b>bottom half</b> (the real work, run later by priority and preemptible every 0.2 ms). <span class="tag live">live model</span> parts run in your browser; <span class="tag">measured</span> numbers come from our Python simulator.</p>
+</div></header>
+
+<main>
+<section class="band"><div class="wrap">
+  <h2>1 · Watch the CPU</h2>
+  <p><b>Interrupt latency</b> = from the interrupt (▼) to the start of its ISR. <b>Response latency</b> = from the interrupt to the end of its bottom half. S1 has the highest priority, S3 the lowest.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span>
+      <div class="btns" style="align-items:center"><span style="font-weight:600">Configuration:</span><div class="seg" id="cfgSeg">
+        <button aria-pressed="true" data-m="base">Baseline</button><button aria-pressed="false" data-m="top">3 ms in S1's top half</button><button aria-pressed="false" data-m="bot">3 ms in S1's bottom half</button></div></div>
+      <div style="margin-top:6px"><label for="per">S1 period (how often S1 fires)</label><div class="rng"><input type="range" id="per" min="4" max="20" step="1" value="10"><output id="pero"></output></div></div>
+      <svg id="gsvg" viewBox="0 0 680 330" role="img" aria-label="CPU timeline of top halves and bottom halves"></svg>
+      <div style="margin-top:4px"><label for="win">Time shown</label><div class="rng"><input type="range" id="win" min="0" max="1950" step="1" value="200"><output id="wino"></output></div></div>
+      <div class="btns"><button class="btn main" id="play">▶ Play</button><button class="btn" id="s3">Jump to next S3 interrupt</button></div>
+      <div class="verdict" id="follow"></div>
+    </div>
+    <div class="panel">
+      <div class="nums">
+        <div class="num key"><b id="lat3"></b><span>S3 interrupt latency, mean</span></div>
+        <div class="num"><b id="resp3"></b><span>S3 response, worst</span></div>
+        <div class="num" id="loadBox"><b id="load"></b><span>CPU load</span></div>
+      </div>
+      <div class="scroll"><table style="margin-top:12px">
+        <thead><tr><th>Source</th><th>Interrupt latency<br>mean / max</th><th>Response<br>mean / max</th><th>Bottom half<br>preempted</th></tr></thead>
+        <tbody id="stab"></tbody>
+      </table></div>
+      <div class="verdict" id="sv"></div>
+      <p class="note">Live model: 2 s of a perfect CPU with no operating system noise, so its latencies are lower than the measured ones below, but the trends are the same.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>2 · Fire S1 faster until the CPU cannot keep up</h2>
+  <p>We shorten S1's period from 20 ms to 4 ms and watch the lowest priority, S3. With short ISRs the load stays low. With the 3 ms ISR the load passes 100% at 4 ms: from then on, the CPU can never catch up and S3 waits longer and longer.</p>
+  <div class="two">
+    <div class="panel">
+      <span class="tag live">live model</span> <span class="tag">and measured</span>
+      <p style="margin-top:8px;font-weight:600"><span style="color:var(--mag)">■ 3 ms in S1's top half</span> &nbsp; <span style="color:var(--a)">■ baseline, short ISRs</span></p>
+      <svg id="wsvg" viewBox="0 0 680 340" role="img" aria-label="S3 worst response against S1 period, log scale"></svg>
+      <p class="note">Logarithmic scale: each grid line is 10 × the one below. Solid = live model (8 s per point), dashed = measured in Python (8 s per point).</p>
+    </div>
+    <div class="panel">
+      <span class="tag">measured · Python, 3 ms in S1's top half</span>
+      <div class="scroll"><table style="margin-top:10px"><thead><tr><th>S1 period</th><th>Total load</th><th>S3 response mean</th><th>S3 response worst</th></tr></thead>
+      <tbody>
+        <tr><td>20 ms</td><td>38%</td><td>10.7 ms</td><td>12.5 ms</td></tr>
+        <tr><td>10 ms</td><td>54%</td><td>13.4 ms</td><td>15.5 ms</td></tr>
+        <tr><td>6 ms</td><td>75%</td><td>16.8 ms</td><td>71.1 ms</td></tr>
+        <tr><td>5 ms</td><td>86%</td><td>33.9 ms</td><td>69.0 ms</td></tr>
+        <tr class="cur"><td>4 ms</td><td style="color:var(--red);font-weight:800">102%</td><td style="color:var(--red);font-weight:800">4,921 ms</td><td style="color:var(--red);font-weight:800">8,446 ms</td></tr>
+      </tbody></table></div>
+      <div class="verdict bad">Above 100% load the lowest priority starves: its waiting time grows without limit for as long as the overload lasts.</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>3 · Measured in Python: three configurations, 20 s each</h2>
+  <div class="two">
+    <div class="panel">
+      <span class="tag">measured · Python, lowest priority S3</span>
+      <div class="scroll"><table style="margin-top:10px">
+        <thead><tr><th></th><th>Baseline</th><th>3 ms in top half</th><th>3 ms in bottom half</th></tr></thead>
+        <tbody>
+          <tr><td>Interrupt latency, mean</td><td>0.66 ms</td><td style="color:var(--red);font-weight:800">2.84 ms</td><td style="color:var(--ok);font-weight:800">0.64 ms</td></tr>
+          <tr><td>Interrupt latency, max</td><td>1.63 ms</td><td>4.54 ms</td><td>2.61 ms</td></tr>
+          <tr><td>Response, mean</td><td>8.61 ms</td><td>13.57 ms</td><td>13.84 ms</td></tr>
+          <tr><td>Response, worst</td><td>12.73 ms</td><td>16.84 ms</td><td>16.71 ms</td></tr>
+          <tr><td>Bottom half preempted</td><td>1.2%</td><td>85.1%</td><td>87.6%</td></tr>
+        </tbody></table></div>
+      <p class="note">About 3,500 interrupts per run. Occurrences that overlapped a pause of Windows itself (Windows is not an RTOS) were left out of the statistics and kept in the CSV.</p>
+    </div>
+    <div class="panel">
+      <h3>What it means</h3>
+      <p><b>Keep ISRs short.</b> Putting 3 ms of work inside S1's ISR made S3's interrupt latency 4.3 times longer, because while an ISR runs, no other interrupt can even start.</p>
+      <p><b>Defer the work.</b> The same 3 ms in S1's bottom half brought S3's interrupt latency back to the baseline. The CPU still has the same amount of work, so S3's response time grows either way, but now it is under priority control.</p>
+      <p><b>Never plan above 100% load.</b> Past that point the lowest priority waits for ever.</p>
+    </div>
+  </div>
+</div></section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, a = {}, txt) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; }
+function seg(id, cb) { const s = $(id); s.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; s.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); cb(b.dataset.m); }); }
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const f = (v, d = 2) => v.toFixed(d);
+
+/* ---------- the model: time unit = 0.01 ms ---------- */
+const U = 100, SLICE = 20;    // 1 ms = 100 units; bottom halves run in 0.2 ms slices
+const CFG = { base: [0.2, 1.0], top: [3.0, 0.2], bot: [0.2, 3.0] };   // S1 top, bottom (ms)
+function sources(cfg, p1) {
+  const [t1, b1] = CFG[cfg];
+  return [{ n: "S1", P: p1, top: t1, bot: b1, prio: 1 }, { n: "S2", P: 20, top: 0.2, bot: 2.0, prio: 2 }, { n: "S3", P: 40, top: 0.2, bot: 4.0, prio: 3 }]
+    .map((s) => ({ ...s, Pu: Math.round(s.P * U), topu: Math.round(s.top * U), botu: Math.round(s.bot * U) }));
+}
+function simulate(cfg, p1, ms, keepSegs) {
+  const src = sources(cfg, p1), T = ms * U;
+  const irq = [], bh = [], recs = [], segs = [];
+  let isr = null, cur = null, slice = 0, seg = null, seed = 42;
+  // each interrupt arrives up to 0.3 ms after its nominal time (timer jitter), same every run
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (const s of src) { s.k = 1; s.next = s.Pu + Math.floor(rnd() * 30); }
+  const better = (a, b) => a.prio - b.prio || a.at - b.at;
+  const mark = (kind, s, t) => {
+    if (!keepSegs) return;
+    if (seg && seg.kind === kind && seg.s === s && seg.e === t) { seg.e = t + 1; return; }
+    seg = { kind, s, b: t, e: t + 1 }; segs.push(seg);
+  };
+  for (let t = 0; t < T; t++) {
+    for (const s of src) if (t === s.next) { irq.push({ s, prio: s.prio, at: t, k: s.k }); s.k++; s.next = s.k * s.Pu + Math.floor(rnd() * 30); }
+    // decisions happen when no ISR runs and the current slice is over
+    if (!isr && (!cur || slice === 0)) {
+      if (irq.length) {
+        irq.sort(better); const q = irq.shift();
+        if (cur) { cur.rec.pre++; bh.push(cur); cur = null; }
+        const rec = { s: q.s.n, k: q.k, at: q.at, lat: t - q.at, pre: 0, done: null };
+        recs.push(rec); isr = { q, left: q.s.topu, rec };
+      } else if (bh.length) {
+        bh.sort(better);
+        if (cur && better(bh[0], cur) < 0) { cur.rec.pre++; bh.push(cur); bh.sort(better); cur = null; }
+        if (!cur) cur = bh.shift();
+        slice = Math.min(SLICE, cur.left);
+      }
+    }
+    if (isr) {
+      mark("top", isr.q.s.n, t);
+      if (--isr.left === 0) { bh.push({ prio: isr.q.prio, at: isr.q.at, left: isr.q.s.botu, rec: isr.rec, s: isr.q.s.n }); isr = null; }
+    } else if (cur) {
+      mark("bot", cur.s, t); cur.left--; slice--;
+      if (cur.left === 0) { cur.rec.done = t + 1; cur = null; slice = 0; }
+    }
+  }
+  const load = src.reduce((a, s) => a + (s.top + s.bot) / s.P, 0);
+  return { recs, segs, load, T, src };
+}
+function stats(r, name) {
+  const x = r.recs.filter((q) => q.s === name);
+  const lat = x.map((q) => q.lat / U);
+  const resp = x.map((q) => ((q.done ?? r.T) - q.at) / U);          // unfinished: waited at least until the end
+  const mean = (a) => a.reduce((p, v) => p + v, 0) / a.length;
+  return { n: x.length, latMean: mean(lat), latMax: Math.max(...lat), respMean: mean(resp), respMax: Math.max(...resp),
+    pre: 100 * x.filter((q) => q.pre > 0).length / x.length, unfinished: x.filter((q) => q.done == null).length };
+}
+
+/* ---------- section 1 ---------- */
+let cfg = "base", P1 = 10, R, playT = null;
+const COL = () => ({ S1: css("--mag"), S2: css("--b"), S3: css("--a") });
+function rerun() { R = simulate(cfg, P1, 2000, true); table(); draw(); }
+function table() {
+  const c = COL(), rows = ["S1", "S2", "S3"].map((n) => [n, stats(R, n)]);
+  $("stab").innerHTML = rows.map(([n, s]) => `<tr><td style="color:${c[n]};font-weight:800">${n}</td><td>${f(s.latMean)} / ${f(s.latMax)} ms</td><td>${f(s.respMean, 1)} / ${s.unfinished ? "≥ " : ""}${f(s.respMax, 1)} ms</td><td>${f(s.pre, 0)}%</td></tr>`).join("");
+  const s3 = rows[2][1];
+  $("lat3").textContent = f(s3.latMean) + " ms"; $("resp3").textContent = (s3.unfinished ? "≥ " : "") + (s3.respMax >= 100 ? Math.round(s3.respMax).toLocaleString() : f(s3.respMax, 1)) + " ms";
+  $("load").textContent = Math.round(R.load * 100) + "%"; $("loadBox").className = "num " + (R.load > 1 ? "bad" : "");
+  const v = $("sv");
+  if (R.load > 1) { v.className = "verdict bad"; v.textContent = `CPU load ${Math.round(R.load * 100)}%: there is more work than time. S3's bottom halves pile up and ${s3.unfinished} of its ${s3.n} interrupts are still waiting at the end.`; }
+  else if (cfg === "top") { v.className = "verdict bad"; v.textContent = `S1's 3 ms ISR blocks every other interrupt: S3's interrupt latency is ${f(s3.latMean)} ms on average. Try “3 ms in S1's bottom half”.`; }
+  else if (cfg === "bot") { v.className = "verdict good"; v.textContent = `Same 3 ms of work, but deferred: S3's interrupt latency is back to ${f(s3.latMean)} ms. Its response still grows, because the CPU has more to do.`; }
+  else { v.className = "verdict"; v.textContent = `All ISRs are 0.2 ms, so an interrupt waits at most for the other short ISRs: S3's interrupt latency ${f(s3.latMean)} ms on average.`; }
+}
+function draw() {
+  const w0 = +$("win").value * U, W = 40 * U, s = $("gsvg"); s.replaceChildren();
+  const c = COL(), X = (t) => 110 + (t - w0) / W * 555;
+  const rows = [["S1", "top"], ["S2", "top"], ["S3", "top"], ["S1", "bot"], ["S2", "bot"], ["S3", "bot"]];
+  rows.forEach(([n, k], i) => {
+    const y = 20 + i * 44;
+    s.append(el("rect", { x: 110, y, width: 555, height: 32, rx: 4, fill: css("--soft") }));
+    s.append(el("text", { x: 100, y: y + 22, "text-anchor": "end", "font-weight": k === "top" ? 800 : 600, fill: c[n] }, `${n} ${k === "top" ? "top" : "bottom"}`));
+  });
+  s.append(el("line", { x1: 110, x2: 665, y1: 150, y2: 150, stroke: css("--line"), "stroke-width": 2 }));
+  for (const g of R.segs) {
+    if (g.e < w0 || g.b > w0 + W) continue;
+    const i = rows.findIndex(([n, k]) => n === g.s && k === g.kind), y = 20 + i * 44;
+    const a = Math.max(g.b, w0), b = Math.min(g.e, w0 + W);
+    s.append(el("rect", { x: X(a), y: y + 4, width: Math.max(1.5, X(b) - X(a)), height: 24, rx: 2, fill: c[g.s], opacity: g.kind === "top" ? 1 : 0.7 }));
+  }
+  for (const r of R.recs) {
+    if (r.at < w0 || r.at > w0 + W) continue;
+    const i = ["S1", "S2", "S3"].indexOf(r.s), y = 20 + i * 44, x = X(r.at);
+    s.append(el("path", { d: `M${x - 6},${y - 8} L${x + 6},${y - 8} L${x},${y + 2} z`, fill: c[r.s] }));
+  }
+  for (let ms = 0; ms <= 40; ms += 5) { const t = w0 + ms * U; s.append(el("text", { x: X(t), y: 296, "text-anchor": "middle", "font-size": 14, fill: css("--mut") }, f(t / U, 0))); }
+  s.append(el("text", { x: 665, y: 320, "text-anchor": "end", "font-size": 14, fill: css("--mut") }, "time (ms) · ▼ = interrupt asserted"));
+  $("wino").textContent = `${$("win").value}–${+$("win").value + 40} ms`;
+  // follow the first S3 interrupt in the window
+  const q = R.recs.find((r) => r.s === "S3" && r.at >= w0 && r.at <= w0 + W);
+  const v = $("follow");
+  if (!q) { v.className = "verdict"; v.textContent = "No S3 interrupt in this window: press “Jump to next S3 interrupt”."; }
+  else {
+    const resp = q.done == null ? `still not finished after ${f((R.T - q.at) / U, 0)} ms` : `done ${f((q.done - q.at) / U)} ms after the interrupt`;
+    v.className = "verdict " + (q.lat > 100 || q.done == null ? "bad" : "");
+    v.textContent = `S3 interrupt at ${f(q.at / U, 0)} ms: its ISR waited ${f(q.lat / U)} ms, its bottom half was preempted ${q.pre} time${q.pre === 1 ? "" : "s"}, ${resp}.`;
+  }
+}
+function stopPlay() { clearInterval(playT); playT = null; $("play").textContent = "▶ Play"; }
+$("play").onclick = () => {
+  if (playT) return stopPlay();
+  $("play").textContent = "❚❚ Pause";
+  playT = setInterval(() => { const w = $("win"); if (+w.value >= +w.max) return stopPlay(); w.value = +w.value + 1; draw(); }, 60);
+};
+$("s3").onclick = () => {
+  stopPlay(); const w0 = +$("win").value * U;
+  const q = R.recs.find((r) => r.s === "S3" && r.at > w0 + 2 * U) || R.recs.find((r) => r.s === "S3");
+  $("win").value = Math.max(0, Math.min(1950, Math.floor(q.at / U) - 2)); draw();
+};
+$("win").oninput = () => { stopPlay(); draw(); };
+const pero = () => ($("pero").textContent = P1 + " ms");
+$("per").oninput = () => { P1 = +$("per").value; pero(); rerun(); }; pero();
+seg("cfgSeg", (m) => { cfg = m; rerun(); });
+
+/* ---------- section 2: sweep ---------- */
+const PER = [20, 10, 6, 5, 4];
+const MEAS = { base: [10.31, 12.07, 13.93, 13.92, 15.45], top: [12.49, 15.47, 71.05, 68.95, 8446.32] };
+let SW = null;
+function sweep() {
+  if (!SW) SW = { base: PER.map((p) => stats(simulate("base", p, 8000), "S3").respMax), top: PER.map((p) => stats(simulate("top", p, 8000), "S3").respMax) };
+  const s = $("wsvg"); s.replaceChildren();
+  const X = (i) => 100 + i * 135, Y = (v) => 290 - (Math.log10(v) - 0.5) / 3.6 * 260;
+  for (const v of [10, 100, 1000, 10000]) { s.append(el("line", { x1: 90, x2: 660, y1: Y(v), y2: Y(v), stroke: css("--line") })); s.append(el("text", { x: 84, y: Y(v) + 5, "text-anchor": "end", "font-size": 14, fill: css("--mut") }, v.toLocaleString() + " ms")); }
+  s.append(el("text", { x: 90, y: 16, "font-size": 14, fill: css("--mut") }, "S3 worst response (log scale)"));
+  const line = (vals, col, dash) => s.append(el("path", { d: vals.map((v, i) => `${i ? "L" : "M"}${X(i)},${Y(Math.max(v, 3.2))}`).join(""), fill: "none", stroke: col, "stroke-width": 3, "stroke-dasharray": dash || "none" }));
+  line(MEAS.base, css("--a"), "6 5"); line(MEAS.top, css("--mag"), "6 5");
+  line(SW.base, css("--a")); line(SW.top, css("--mag"));
+  SW.top.forEach((v, i) => s.append(el("circle", { cx: X(i), cy: Y(v), r: 5, fill: css("--mag") })));
+  SW.base.forEach((v, i) => s.append(el("circle", { cx: X(i), cy: Y(v), r: 5, fill: css("--a") })));
+  PER.forEach((p, i) => s.append(el("text", { x: X(i), y: 318, "text-anchor": "middle", "font-weight": 700 }, p + " ms")));
+  s.append(el("text", { x: 660, y: 338, "text-anchor": "end", "font-size": 14, fill: css("--mut") }, "S1 period → S1 fires more often"));
+  s.append(el("text", { x: X(4) - 14, y: Y(SW.top[4]) + 6, "text-anchor": "end", fill: css("--mag"), "font-weight": 800 }, "102% load →"));
+}
+
+$("win").value = 200;
+rerun(); sweep();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { draw(); table(); sweep(); });
+</script>
+</body>
+</html>
